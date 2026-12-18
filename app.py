@@ -1,0 +1,235 @@
+"""Andaaz Se — turn dadi's voice note into a recipe anyone can follow.
+
+Run:  streamlit run app.py
+Try the UI without AWS:  ANDAAZ_MOCK=1 streamlit run app.py
+"""
+
+from __future__ import annotations
+
+import html
+
+import streamlit as st
+
+from andaaz import render
+from andaaz.config import settings
+from andaaz.schema import Recipe
+
+st.set_page_config(page_title="Andaaz Se · Dadi ka andaaz, ab recipe mein", page_icon="🥕", layout="centered")
+st.markdown(f"<style>{render.CSS}</style>", unsafe_allow_html=True)
+
+if settings.mock:
+    from andaaz.mock import mock_recipe, mock_transcribe as transcribe_fn
+
+    def make_recipe_fn(transcript, output_language="english"):
+        return mock_recipe()
+
+    def refine_fn(transcript, recipe, answers, output_language="english"):
+        return mock_recipe(answers=answers)
+
+    speak_fn = None
+elif settings.local:
+    from andaaz.agent import make_recipe as make_recipe_fn, refine_recipe as refine_fn
+    from andaaz.local_stt import transcribe_local as transcribe_fn
+
+    speak_fn = "browser"
+else:
+    from andaaz.agent import make_recipe as make_recipe_fn, refine_recipe as refine_fn
+    from andaaz.speak import speak as speak_fn
+    from andaaz.transcribe import transcribe_audio as transcribe_fn
+
+from andaaz.speak import step_script  # noqa: E402  (pure helper, no AWS)
+
+ss = st.session_state
+for k, v in {"transcript": "", "recipe": None, "model": "", "lang": "", "out_lang": "english",
+             "cook_step": 0, "have": set()}.items():
+    ss.setdefault(k, v)
+
+
+def reset() -> None:
+    ss.transcript, ss.recipe, ss.model, ss.lang, ss.cook_step, ss.have = "", None, "", "", 0, set()
+
+
+stage = 3 if ss.recipe else 2 if ss.transcript else 1
+st.markdown(
+    '<div class="hero"><h1>🥕 Andaaz Se</h1>'
+    "<p>Dadi doesn't measure. She just knows.<br>Record her cooking, and get a recipe anyone can follow.</p></div>"
+    '<div class="stepper">'
+    + "".join(f'<span class="{"on" if stage == i else "done" if stage > i else ""}">{i}. {t}</span>'
+              + ('<i>›</i>' if i < 3 else "")
+              for i, t in enumerate(["Voice note", "Check what we heard", "Recipe"], 1))
+    + "</div>", unsafe_allow_html=True)
+
+if settings.mock:
+    st.info("Demo mode: no AWS calls, using a sample gajar ka halwa recording.", icon="🧪")
+elif settings.local:
+    st.caption("💻 Local mode: Whisper + Strands Agents running on this laptop, no AWS account needed.")
+elif not settings.bucket:
+    st.error("Set ANDAAZ_BUCKET in your .env file first (see docs/AWS_SETUP.md).")
+    st.stop()
+
+# ---------------- Step 1: voice note ----------------
+with st.expander("1 · Add a voice note", expanded=stage == 1):
+    if stage == 1:
+        st.markdown('<div class="flow">Works best with: <b>gajar ka halwa</b><b>pinni</b><b>til ke laddoo</b>'
+                    '<b>sarson ka saag</b><b>gond ke laddoo</b><b>masala chai</b></div>', unsafe_allow_html=True)
+    tab_rec, tab_up, tab_text = st.tabs(["🎙️ Record now", "📁 Upload a voice note", "⌨️ Paste text"])
+    audio, name = None, None
+    with tab_rec:
+        rec = st.audio_input("Keep the phone near the stove and let her talk while she cooks")
+        if rec:
+            audio, name = rec.getvalue(), "recording.wav"
+    with tab_up:
+        up = st.file_uploader("WhatsApp voice notes work too (.opus, .ogg, .m4a, .mp3, .wav)",
+                              type=["mp3", "m4a", "mp4", "wav", "flac", "ogg", "opus", "amr", "webm"])
+        if up:
+            audio, name = up.getvalue(), up.name
+    with tab_text:
+        typed = st.text_area("No audio? Type or paste what she said", height=120,
+                             placeholder="Pehle gajar dho ke kaddukas kar le...")
+        if st.button("Use this text", disabled=not typed.strip()):
+            reset()
+            from andaaz.translit import has_devanagari, to_roman
+            text = typed.strip()
+            ss.transcript, ss.lang = (to_roman(text), "typed") if has_devanagari(text) else (text, "typed")
+            st.rerun()
+
+    lang = st.radio("She speaks in", ["auto", "hindi", "english"], horizontal=True,
+                    format_func={"auto": "Hindi + English mix", "hindi": "Mostly Hindi", "english": "Mostly English"}.get)
+    if st.button("🎧 Listen to the voice note", type="primary", disabled=audio is None and not settings.mock,
+                 use_container_width=True):
+        with st.status("Listening...", expanded=True) as status:
+            try:
+                res = transcribe_fn(audio or b"", name or "sample.wav", lang, on_status=status.write)
+                reset()
+                ss.transcript, ss.lang = res["text"], res["language"]
+                status.update(label="Got it!", state="complete")
+                st.rerun()
+            except Exception as e:  # show beginners a readable error
+                status.update(label="Couldn't transcribe", state="error")
+                st.error(str(e))
+
+# ---------------- Step 2: read back and fix ----------------
+if ss.transcript:
+    with st.expander("2 · Check what we heard", expanded=stage == 2):
+        heard_by = ("You typed this" if ss.lang == "typed" else
+                    f"Whisper heard ({ss.lang})" if settings.local else f"Amazon Transcribe heard ({ss.lang})")
+        st.caption(f"{heard_by}. Machines find Hinglish hard: fix any word it got wrong.")
+        edited = st.text_area("Transcript", ss.transcript, height=200, label_visibility="collapsed")
+        out_lang = st.radio("Write the recipe in", ["english", "hinglish", "hindi"], horizontal=True,
+                            index=["english", "hinglish", "hindi"].index(ss.out_lang),
+                            format_func={"english": "English", "hinglish": "Hinglish", "hindi": "हिंदी"}.get)
+        if out_lang == "hindi" and settings.local and any(x in settings.ollama_model for x in (":0.6b", ":1.7b", ":4b")):
+            st.caption("ℹ️ Writing in Devanagari needs a bigger model. With a small laptop model, "
+                       "English or Hinglish reads better (AWS mode handles Hindi well).")
+        if st.button("✨ Turn it into a recipe", type="primary", use_container_width=True):
+            ss.transcript, ss.out_lang = edited, out_lang
+            with st.spinner("Writing it down, and turning every 'thoda sa' into something you can measure..."
+                            + (" (a local model can take 1-3 minutes)" if settings.local else "")):
+                try:
+                    ss.recipe, ss.model = make_recipe_fn(edited, output_language=out_lang)
+                    ss.cook_step, ss.have = 0, set()
+                    st.rerun()
+                except Exception as e:
+                    st.error(str(e))
+
+# ---------------- Step 3: recipe ----------------
+if ss.recipe:
+    r: Recipe = ss.recipe
+    st.markdown("### 3 · Your recipe")
+    n_q = len(r.questions_for_cook)
+    t_card, t_cook, t_ask, t_dec = st.tabs(["📖 Recipe card", "👩‍🍳 Cook mode",
+                                            f"🙋 Ask dadi ({n_q})" if n_q else "🙋 Ask dadi ✓", "🔍 Andaaz decoder"])
+
+    with t_dec:
+        st.caption("Her own words, with every 'thoda sa', every time and every 'jab tak…' turned into something "
+                   "a first-timer can measure. The numbers come from a fixed kitchen table, not from the AI.")
+        st.markdown(render.decoder_html(ss.transcript), unsafe_allow_html=True)
+
+    with t_card:
+        st.markdown(render.card_html(r), unsafe_allow_html=True)
+        slug = "".join(ch if ch.isalnum() else "-" for ch in r.title.lower()).strip("-") or "recipe"
+        c1, c2, c3 = st.columns(3)
+        c1.download_button("🖨️ Recipe card", render.card_document(r), file_name=f"{slug}.html",
+                           mime="text/html", use_container_width=True, help="Open it and print, or save as PDF")
+        c2.download_button("⬇️ Markdown", render.to_markdown(r), file_name=f"{slug}.md", use_container_width=True)
+        with c3.popover("📤 WhatsApp", use_container_width=True):
+            st.caption("Copy and paste into the family group")
+            st.code(render.to_whatsapp(r), language=None)
+
+    with t_cook:
+        if not r.steps:
+            st.info("No steps yet.")
+        else:
+            st.markdown("**Get these ready first**")
+            cols = st.columns(2)
+            for n, i in enumerate(r.ingredients):
+                cols[n % 2].checkbox(f"{i.quantity} · {i.name}" + (" (approx)" if i.is_estimate else ""),
+                                     key=f"have{n}")
+            idx = min(ss.cook_step, len(r.steps) - 1)
+            s = r.steps[idx]
+            pct = int(100 * (idx + 1) / len(r.steps))
+            meta = " · ".join(x for x in [render.HEAT.get(s.heat, ""), f"⏱ {s.time_hint}" if s.time_hint else ""] if x)
+            st.markdown(
+                f'<div class="progress"><div style="width:{pct}%"></div></div>'
+                f'<div class="cook"><div class="of">Step {s.number} of {len(r.steps)}'
+                + (f" &nbsp;·&nbsp; {html.escape(meta)}" if meta else "") + "</div>"
+                f'<div class="big">{html.escape(s.instruction)}</div>'
+                + (f'<div class="cue" style="margin-left:0">👀 <b>Ready when:</b> {html.escape(s.sensory_cue)}</div>'
+                   if s.sensory_cue else "")
+                + (f'<div class="quote" style="margin-left:0">🗣️ "{html.escape(s.dadi_quote)}"</div>'
+                   if s.dadi_quote else "")
+                + "</div>", unsafe_allow_html=True)
+            b1, b2, b3 = st.columns([1, 1.2, 1])
+            if b1.button("⬅️ Back", disabled=idx == 0, use_container_width=True):
+                ss.cook_step = idx - 1
+                st.rerun()
+            if speak_fn == "browser":
+                with b2:
+                    import streamlit.components.v1 as components
+                    from andaaz.browser_voice import speak_button_html
+                    components.html(speak_button_html(step_script(s.number, s.instruction, s.sensory_cue)),
+                                    height=48)
+            elif b2.button("🔊 Read it aloud", use_container_width=True):
+                if speak_fn is None:
+                    st.toast("Read-aloud uses Amazon Polly, so it needs AWS (off in demo mode).")
+                else:
+                    try:
+                        st.audio(speak_fn(step_script(s.number, s.instruction, s.sensory_cue)),
+                                 format="audio/mp3", autoplay=True)
+                    except Exception as e:
+                        st.error(f"Couldn't read aloud: {e}")
+            if idx < len(r.steps) - 1:
+                if b3.button("Next ➡️", type="primary", use_container_width=True):
+                    ss.cook_step = idx + 1
+                    st.rerun()
+            else:
+                b3.button("🎉 Done!", type="primary", use_container_width=True, on_click=st.balloons)
+
+    with t_ask:
+        if n_q:
+            st.caption("A first-timer could get stuck here. Ask her (call her!), type her answers, "
+                       "and the recipe updates with her real amounts.")
+            with st.form("ask_dadi"):
+                answers = {q.question: st.text_input(q.question, help=q.why, key=f"q{n}")
+                           for n, q in enumerate(r.questions_for_cook)}
+                if st.form_submit_button("Update the recipe with her answers", type="primary",
+                                         use_container_width=True):
+                    if any(a.strip() for a in answers.values()):
+                        with st.spinner("Updating..."):
+                            try:
+                                ss.recipe, ss.model = refine_fn(ss.transcript, r, answers,
+                                                                output_language=ss.out_lang)
+                                st.rerun()
+                            except Exception as e:
+                                st.error(str(e))
+                    else:
+                        st.warning("Type at least one answer first.")
+        else:
+            st.success("No open questions. This recipe is ready to cook! 🎉")
+
+    st.caption("Made with Whisper + Strands Agents (AWS open source), running locally · model: " + ss.model
+               if settings.local else
+               f"Made with Amazon Transcribe + Strands Agents on Amazon Bedrock · model: {ss.model}")
+    if st.button("↺ Start a new recipe"):
+        reset()
+        st.rerun()

@@ -1,0 +1,945 @@
+"""Grounding for small local models.
+
+A 1.7B-8B model on a laptop gets the gist of dadi's voice note but slips on details: it calls
+elaichi "cumin", lists "chammach" (a spoon) as an ingredient, shuffles steps and copies the same
+"medium · 20 min" onto every step. Big models on Bedrock rarely do this.
+
+This module fixes that without trusting the model more than needed:
+
+* `GLOSSARY` gives the model the meaning of her kitchen words before it writes.
+* `ingredient_amounts` reads the transcript itself and looks up every vague amount in the
+  kitchen table (measures.py), so the numbers come from the table, not from the model.
+* `clean` checks the model's recipe against the transcript afterwards: correct names, grounded
+  amounts, no utensils as ingredients, steps in the order she said them, and heat or time only
+  where she actually said it.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from . import measures
+from .schema import Ingredient, Recipe
+
+# --- Her words -> simple English ------------------------------------------------------------
+
+FOODS: dict[str, str] = {
+    "gajar": "carrots", "doodh": "milk", "dudh": "milk", "ghee": "ghee (clarified butter)", "ghi": "ghee",
+    "cheeni": "sugar", "chini": "sugar", "shakkar": "sugar", "gud": "jaggery", "gur": "jaggery",
+    "elaichi": "green cardamom", "ilaichi": "green cardamom", "kaju": "cashews", "badam": "almonds",
+    "kishmish": "raisins", "pista": "pistachios", "akhrot": "walnuts", "makhane": "fox nuts",
+    "mawa": "mawa (milk solids)", "khoya": "khoya (milk solids)", "khoa": "khoya (milk solids)",
+    "paneer": "paneer", "malai": "fresh cream", "dahi": "curd", "makhan": "butter",
+    "namak": "salt", "haldi": "turmeric", "jeera": "cumin", "mirch": "chilli", "lal mirch": "red chilli powder",
+    "kali mirch": "black pepper", "dalchini": "cinnamon", "laung": "cloves", "kesar": "saffron",
+    "jaiphal": "nutmeg", "saunf": "fennel seeds", "ajwain": "carom seeds", "hing": "asafoetida",
+    "adrak": "ginger", "lehsun": "garlic", "pyaaz": "onion", "tamatar": "tomato", "aloo": "potato",
+    "matar": "peas", "palak": "spinach", "sarson": "mustard greens", "methi": "fenugreek",
+    "dhaniya": "coriander", "til": "sesame seeds", "gond": "edible gum", "atta": "whole wheat flour",
+    "aata": "whole wheat flour", "maida": "refined flour", "besan": "gram flour", "sooji": "semolina",
+    "suji": "semolina", "makki": "maize flour", "chai patti": "tea leaves", "paani": "water", "pani": "water",
+    "tel": "oil", "sarson ka tel": "mustard oil", "adarak": "ginger", "ilaychi": "green cardamom",
+    "elaychi": "green cardamom", "dhaniya": "coriander", "lahsun": "garlic", "pyaz": "onion", "suji": "semolina", "moongphali": "peanuts", "nariyal": "coconut",
+    "bathua": "bathua greens", "hari mirch": "green chillies", "tulsi": "holy basil (tulsi)", "pudina": "mint",
+    "kadi patta": "curry leaves", "makki ka aata": "maize flour", "makki ki roti": "makki ki roti (to serve)", "imli": "tamarind", "rai": "mustard seeds",
+    "chawal": "rice", "dal": "lentils", "moong dal": "split moong lentils", "chana": "chickpeas",
+    "rajma": "kidney beans", "gobhi": "cauliflower", "baingan": "aubergine", "nimbu": "lemon", "shahad": "honey",
+    "kesar": "saffron", "garam masala": "garam masala", "dhaniya patti": "coriander leaves", "sooji ka": "semolina",
+}
+
+# "carrots" -> "gajar": lets us recognise an ingredient the model already wrote in English.
+ENGLISH_TO_KEY: dict[str, str] = {}
+for _k, _v in FOODS.items():
+    for _w in {_v.split(" (")[0].lower(), _v.split(" (")[0].lower().rstrip("s")}:
+        ENGLISH_TO_KEY.setdefault(_w, _k)
+
+
+def food_keys(text: str, mentioned: list[str] | None = None) -> list[str]:
+    """Her words in an ingredient name, or the English names mapped back to her words."""
+    keys = keys_in(text, FOODS)
+    t = _words(text)
+    for k in keys:  # "Mawa (milk solids)": the word "milk" here explains mawa, it isn't doodh
+        for w in _words(FOODS[k]).split():
+            t = t.replace(f" {w} ", " ")
+    for eng, k in sorted(ENGLISH_TO_KEY.items(), key=lambda kv: -len(kv[0])):
+        if f" {eng} " in t or f" {eng}s " in t:
+            if k not in keys and FOODS[k] not in {FOODS[x] for x in keys}:
+                keys.append(k)
+    if mentioned is not None:  # prefer the spelling she used ("doodh", not "dudh")
+        keys = [next((m for m in mentioned if FOODS[m] == FOODS[k]), k) for k in keys]
+    return list(dict.fromkeys(keys))
+
+
+# Utensils and measures: never ingredients on their own.
+NOT_FOOD: dict[str, str] = {
+    "kadhai": "wok (kadhai)", "chammach": "spoon", "chamach": "spoon", "chamcha": "spoon",
+    "katori": "small bowl (~150 ml)", "mutthi": "handful", "chutki": "pinch", "glass": "glass (~250 ml)",
+    "karchi": "ladle", "kaddukas": "grater", "patila": "deep pot", "tawa": "griddle",
+}
+
+COOKING_WORDS: dict[str, str] = {
+    "bhoon": "roast/sauté, stirring", "bhun": "roast/sauté, stirring", "aanch": "flame", "dheemi": "low",
+    "tez": "high", "kaddukas kar": "grate", "chheel": "peel", "kut ke": "crushed", "pisi hui": "ground",
+    "kinare chhodne": "ghee separates at the edges (it's done)", "sukh": "dries up", "patla": "runny",
+    "kaccha pan": "raw smell/taste", "gehra": "darker",
+}
+
+# Phrases that mean "this amount is exact" (ek kilo, 1 litre, 200 gram ...).
+_NUM = r"(?:\d+(?:\.\d+)?|ek|do|doo|teen|tin|char|chaar|paanch|aadha|adha|dedh|dhai|half|one|two|three)"
+EXACT_RE = re.compile(rf"\b{_NUM}\s*(?:kilo|kg|kilogram|litre|liter|ltr|gram|grams|gm|ml|g)\b", re.I)
+
+HEAT_WORDS = re.compile(r"\baa?n?ch\b|\baanch|\baach|flame|\bgas\b|dh[ie]e?m|\btez\b|\bslow\b|\bhigh\b|\blow\b|\bmedium\b", re.I)
+TIME_WORDS = re.compile(r"minute|minat|\bmin\b|ghant|second|\bder\b|\bhour|\bhr\b|\d", re.I)
+GENERIC_CUES = ("well combined", "well mixed", "flavor should be balanced", "flavour should be balanced",
+                "aroma should be pleasant", "mixture should be smooth")
+
+_QUALIFIERS = ("full cream", "red", "delhi", "desi", "ground", "pisi", "crushed", "chopped", "grated", "fresh")
+
+
+def _words(text: str) -> str:
+    return " " + re.sub(r"[^a-z\u0900-\u097f ]+", " ", text.lower()) + " "
+
+
+def keys_in(text: str, table: dict[str, str]) -> list[str]:
+    """Glossary keys that appear in text as whole words, longest first, no overlaps."""
+    t = _words(text)
+    found: list[str] = []
+    for k in sorted(table, key=len, reverse=True):
+        if f" {k} " in t and not any(k in f for f in found):
+            found.append(k)
+    # keep transcript order so "kaju badam kishmish" stays in that order
+    return sorted(found, key=lambda k: t.index(f" {k} "))
+
+
+def glossary_for(transcript: str) -> str:
+    """The glossary lines that matter for this transcript, for the prompt."""
+    lines = [f"- {k} = {v}" for k, v in FOODS.items() if k in keys_in(transcript, FOODS)]
+    lines += [f"- {k} = {v} (a utensil or measure, NOT an ingredient)" for k in keys_in(transcript, NOT_FOOD)
+              for v in [NOT_FOOD[k]]]
+    lines += [f"- {k} = {v}" for k in keys_in(transcript, COOKING_WORDS) for v in [COOKING_WORDS[k]]]
+    return "\n".join(lines)
+
+
+# --- Amounts, read straight from the transcript --------------------------------------------
+
+@dataclass
+class Amount:
+    key: str                  # glossary key, e.g. "cheeni"
+    phrase: str               # her words, e.g. "ek katori"
+    quantity: str             # e.g. "3/4 cup (~150 g)"
+    note: str
+    exact: bool
+
+
+_WORD_NUM = {"ek": "1", "do": "2", "doo": "2", "tin": "3", "teen": "3", "char": "4", "chaar": "4", "paanch": "5", "aadha": "1/2",
+             "adha": "1/2", "dedh": "1 1/2", "dhai": "2 1/2", "half": "1/2", "one": "1", "two": "2", "three": "3"}
+_UNIT = {"kilo": "kg", "kilogram": "kg", "liter": "litre", "ltr": "litre", "gram": "g", "grams": "g", "gm": "g"}
+
+
+def _exact(text: str) -> str:
+    """'ek kilo' -> '1 kg', 'aadha litre' -> '1/2 litre'."""
+    words = text.lower().split()
+    return " ".join(_UNIT.get(w, _WORD_NUM.get(w, w)) for w in words)
+
+
+def _clauses(transcript: str) -> list[list[str]]:
+    sentences = re.split(r"(?<=[.!?।])\s+|\n+", transcript)
+    return [[c.strip() for c in re.split(r",|;|\baur\b|\bya\b", s) if c.strip()] for s in sentences if s.strip()]
+
+
+def _pos(key: str, words: str) -> int:
+    """Where a food appears in normalised text, by her word or its English name (-1 if absent)."""
+    names = [key] + [e for e, k in ENGLISH_TO_KEY.items() if k == key or FOODS[k] == FOODS[key]]
+    hits = [words.find(f" {n} ") for n in names] + [words.find(f" {n}s ") for n in names[1:]]
+    hits = [h for h in hits if h >= 0]
+    return min(hits) if hits else -1
+
+
+def _end(key: str, words: str) -> int:
+    p = _pos(key, words)
+    return p + 1 + len(words[p + 1:].split(" ", 1)[0]) if p >= 0 and key not in words[p:p + len(key) + 2] \
+        else p + len(key) + 1
+
+
+_NEGATED = re.compile(r"\b(?:bina|without|no)\s+(\w+(?:\s+\w+)?)", re.I)
+_COUNT_FOOD = re.compile(r"\b(\d+|ek|do|doo|teen|tin|chaar|char|paanch|chhe|aadha|aadhi|dedh)\s+(?:(?:bada|badi|bade|chhota|"
+                         r"chhoti|chhote|medium|sabut|hari|lal)\s+)?$", re.I)
+
+
+def negated(transcript: str) -> set[str]:
+    """Foods she only mentions as 'bina X ke' (without X)."""
+    t = _words(transcript)
+    out = set()
+    for k in keys_in(transcript, FOODS):
+        total = t.count(f" {k} ")
+        neg = len(re.findall(rf"\b(?:bina|without|no)\s+(?:\w+\s+)?{re.escape(k)}\b", transcript.lower()))
+        if total and neg >= total:
+            out.add(k)
+    return out
+
+
+# Words that can sit between an amount and its food: "ek katori, suji", "two cups of milk", "ek litre full cream doodh"
+_FILLER_WORDS = {"ka", "ki", "ke", "sa", "si", "se", "bhar", "of", "the", "a", "an", "fresh", "full", "cream", "desi",
+                 "lal", "hari", "safed", "kata", "kati", "kata hua", "pisi", "pisa", "hui", "hua", "baarik", "mota",
+                 "sukha", "sukhe", "chopped", "grated", "ground", "wala", "wali", "wale", "sabut", "pure", "khaas"}
+_COUNT_PREFIX = re.compile(r"(?:\b(?:ek|do|doo|teen|tin|chaar|char|paanch|aadhi|aadha|aadhe|adha|adhi|adhe|dedh|dhai|"
+                           r"one|two|three|half|a|\d+(?:\.\d+)?)\s+(?:se\s+)?(?:(?:chhota|chhoti|chhote|bada|badi|"
+                           r"choti|chota)\s+)?)+$", re.I)
+_CONCRETE_FIRST = ("to_taste", "little", "bit_more", "lots")
+
+
+def _food_spans(sentence: str, skip: set[str]) -> list[tuple[int, int, str]]:
+    """(start, end, key) for every food named in the sentence, by her word or its English name."""
+    low = sentence.lower()
+    spans = []
+    for key in food_keys(sentence):
+        if key in skip or "(to serve)" in FOODS[key]:
+            continue
+        names = [key] + [e for e, k in ENGLISH_TO_KEY.items() if FOODS[k] == FOODS[key]]
+        for n in sorted(set(names), key=len, reverse=True):
+            for m in re.finditer(rf"\b{re.escape(n)}s?\b", low):
+                if not any(st <= m.start() < en for st, en, _ in spans):
+                    spans.append((m.start(), m.end(), key))
+    return sorted(spans)
+
+
+def _amount_spans(sentence: str) -> list[tuple[int, int, str | None]]:
+    """(start, end, measure key or None for an exact amount) for every amount said in the sentence."""
+    low = sentence.lower()
+    found = [(m.start(), m.end(), None) for m in EXACT_RE.finditer(low)]
+    for pattern, mkey in measures.PHRASES:
+        for m in re.finditer(pattern, low):
+            start, end = m.start(), m.end()
+            if pre := _COUNT_PREFIX.search(low[:start]):
+                start = pre.start() if pre.group(0).strip() else start
+            if post := re.match(r"\s+(?:bhar|sa|si)\b", low[end:]):
+                end += post.end()
+            found.append((start, end, mkey))
+    # longest wins where two overlap ("do teen bade chammach" over "do teen")
+    found.sort(key=lambda f: (-(f[1] - f[0]), f[0]))
+    chosen: list[tuple[int, int, str | None]] = []
+    for f in found:
+        if all(f[1] <= c[0] or f[0] >= c[1] for c in chosen):
+            chosen.append(f)
+    return sorted(chosen)
+
+
+def _gap_words(text: str) -> list[str]:
+    return re.findall(r"[a-z\u0900-\u097f]+", text.lower())
+
+
+def _run(spans: list, i: int, owned: set[int] = frozenset()) -> list[str]:
+    """'kaju badam kishmish', 'adrak lehsun', 'kaju, badam, kishmish': foods named one after another share one
+    amount, unless a neighbour has its own ('ek glass paani, namak swaad anusaar')."""
+    def joined(a: int, b: int, added: int) -> bool:
+        gap = _SENT[spans[a][1]:spans[b][0]].strip().lower()
+        return gap in ("", "aur", "and") or (gap in (",", ", aur", ", and") and added not in owned)
+    keys = [spans[i][2]]
+    j = i
+    while j + 1 < len(spans) and joined(j, j + 1, j + 1):
+        j += 1
+        keys.append(spans[j][2])
+    j = i
+    while j - 1 >= 0 and joined(j - 1, j, j - 1):
+        j -= 1
+        keys.insert(0, spans[j][2])
+    return list(dict.fromkeys(keys))
+
+
+_SENT = ""
+
+
+def ingredient_amounts(transcript: str) -> dict[str, list[Amount]]:
+    """For each food she mentions: every amount she gave for it, looked up in the kitchen table.
+
+    Hindi word order decides which food an amount belongs to: right before its food ("ek katori suji",
+    "thoda sa, ghee"), or else right after it ("ghee daal, do teen bade chammach").
+    """
+    global _SENT
+    out: dict[str, list[Amount]] = {}
+    skip = negated(transcript)
+    for sentence in re.split(r"(?<=[.!?।])\s+|\n+", transcript):
+        _SENT = sentence
+        foods = _food_spans(sentence, skip)
+        if not foods:
+            continue
+        low = sentence.lower()
+        used_foods: set[int] = set()
+
+        def target_of(start: int, end: int) -> int | None:
+            after = [i for i, f in enumerate(foods) if f[0] >= end]
+            before = [i for i, f in enumerate(foods) if f[1] <= start]
+            if after and all(w in _FILLER_WORDS for w in _gap_words(low[end:foods[after[0]][0]])) \
+                    and len(_gap_words(low[end:foods[after[0]][0]])) <= 3:
+                return after[0]
+            if before and len(_gap_words(low[foods[before[-1]][1]:start])) <= 6:
+                return before[-1]
+            if after and len(_gap_words(low[end:foods[after[0]][0]])) <= 3:
+                return after[0]
+            return None
+
+        spans_here = _amount_spans(sentence)
+        owned = {t for st, en, _ in spans_here if (t := target_of(st, en)) is not None}
+        for start, end, mkey in spans_here:
+            phrase = sentence[start:end].strip(" ,")
+            target = target_of(start, end)
+            if target is None:
+                continue
+            used_foods.add(target)
+            for key in _run(foods, target, owned):
+                if mkey is None:
+                    out.setdefault(key, []).append(Amount(key, phrase, _exact(phrase), "", True))
+                    continue
+                est = measures.estimate(phrase, key)
+                if est.quantity == "unknown":
+                    continue
+                qty, metric = est.quantity, est.metric
+                if (cnt := measures.count_of(phrase)) and mkey not in ("few", "little", "bit_more", "lots", "to_taste"):
+                    qty, metric = measures.scale(qty, metric, *cnt)
+                out.setdefault(key, []).append(Amount(key, phrase, qty + (f" ({metric})" if metric not in ("-", "") else ""),
+                                                      est.note, False))
+        # "do hari mirch", "ek pyaaz": a plain count right before a food is exact
+        for i, (fs, fe, key) in enumerate(foods):
+            if i in used_foods or key in out and any(a.exact for a in out[key]):
+                continue
+            if c := _COUNT_FOOD.search(" " + low[:fs]):
+                count_start = c.start() - 1
+                if not any(e > count_start for _, e, _ in _amount_spans(low[:fs])):
+                    n = _WORD_NUM.get(c.group(1).lower(), c.group(1))
+                    out.setdefault(key, []).append(Amount(key, f"{c.group(0).strip()} {sentence[fs:fe]}", n, "", True))
+    for key, amts in out.items():
+        # a concrete amount beats "andaaz se / swaad anusaar" said about the same food
+        if any(measures.measure_key(a.phrase) not in _CONCRETE_FIRST for a in amts if not a.exact):
+            amts = [a for a in amts if a.exact or measures.measure_key(a.phrase) != "to_taste"]
+        seen, uniq = set(), []
+        for a in amts:
+            if (a.phrase.lower(), a.quantity) not in seen:
+                seen.add((a.phrase.lower(), a.quantity))
+                uniq.append(a)
+        out[key] = uniq
+    return out
+
+
+def amounts_hint(transcript: str) -> str:
+    lines = []
+    for key, amts in ingredient_amounts(transcript).items():
+        for a in amts:
+            lines.append(f'- {key}: she said "{a.phrase}" = {a.quantity}' + ("" if a.exact else " (estimate)"))
+    return "\n".join(lines)
+
+
+# --- Checking the model's recipe against the transcript ------------------------------------
+
+def _english(keys: list[str]) -> str:
+    return ", ".join(FOODS[k] for k in keys)
+
+
+def _rename(ing: Ingredient, keys: list[str], output_language: str) -> None:
+    if output_language == "hindi" or not keys:
+        return  # Devanagari names: leave the model's wording
+    text = f"{ing.name} {ing.local_name or ''}".lower()
+    correct = [FOODS[k].split(" (")[0].lower() for k in keys]
+    paren = re.search(r"\(([^)]*)\)", ing.name)
+    if paren and paren.group(1).strip().lower() in keys:
+        base = re.sub(r"\s*\([^)]*\)", "", ing.name).strip()
+        if base.lower() in keys:  # "Ghee (ghee)": say what it is instead
+            ing.name = base + (f" ({gloss(keys[0])})" if gloss(keys[0]).lower() != keys[0] else "")
+        else:  # "Semolina (suji)": English name with her word, already right
+            ing.name, ing.local_name = base, paren.group(1).strip().lower()
+            if output_language == "hinglish":
+                ing.name, ing.local_name = f"{ing.local_name.capitalize()} ({base.lower()})", None
+        return
+    bracket_ok = not paren or any(c in paren.group(1).lower() or gloss(k).lower() in paren.group(1).lower()
+                                  for k, c in zip(keys, correct)) or (
+        all(q in _QUALIFIERS for q in re.findall(r"[a-z]+(?: cream)?", paren.group(1).lower())))
+    her_word_shown = output_language != "hinglish" or any(k in ing.name.lower() for k in keys)
+    if all(c in text for c in correct) and bracket_ok and her_word_shown:
+        return  # already right
+    extras = [q.replace("delhi", "Delhi") for q in _QUALIFIERS
+              if q in (paren.group(1) if paren else ing.name).lower()]
+    local = " ".join(keys)
+    english = _english(keys)
+    if extras:
+        english = " ".join(extras) + " " + english
+    if output_language == "english":
+        ing.name, ing.local_name = english[:1].upper() + english[1:], local
+    else:  # hinglish
+        inner = (" ".join(extras) + " " if extras else "") + ", ".join(gloss(k) for k in keys)
+        ing.name, ing.local_name = f"{local[:1].upper() + local[1:]} ({inner})", None
+
+
+def gloss(key: str) -> str:
+    """What to put in brackets after her word: 'mawa' -> 'milk solids', 'cheeni' -> 'sugar'."""
+    v = FOODS[key]
+    m = re.match(rf"{re.escape(key)}\s*\((.*)\)$", v)
+    return m.group(1) if m else v.split(" (")[0]
+
+
+_FOOD_RUN = re.compile(r"\b((?:(?:" + "|".join(sorted(map(re.escape, FOODS), key=len, reverse=True))
+                       + r")\b[\s,]*(?:and\s+|aur\s+)?){2,})\(([^)]*)\)", re.I)
+
+
+def _fix_words(text: str) -> str:
+    """'cheeni (chickpea flour)' -> 'cheeni (sugar)', 'cumin (elaichi)' -> 'cardamom (elaichi)'."""
+    wrong = {v.split(" (")[0] for v in FOODS.values()} | {"oil", "chickpea flour", "sweetener", "nuts"}
+
+    def run(m: re.Match) -> str:
+        keys = keys_in(m.group(1), FOODS)
+        return f"{m.group(1).rstrip()} ({', '.join(gloss(k) for k in keys)})"
+    text = _FOOD_RUN.sub(run, text)
+    for key, eng in FOODS.items():
+        right = gloss(key)
+        text = re.sub(rf"\b({key})\s*\(([^)]*)\)",
+                      lambda m: m.group(0) if right.lower() in m.group(2).lower() or "," in m.group(2)
+                      else f"{m.group(1)} ({right})",
+                      text, flags=re.I)
+        right = eng.split(" (")[0]
+        for w in wrong - {right}:
+            text = re.sub(rf"\b{re.escape(w)}\s*\(\s*({key})\s*\)", rf"{right} (\1)", text, flags=re.I)
+    # "add 2 cups of (paani)": her word in brackets with no English before it
+    _units = {"piece", "pieces", "cup", "cups", "tbsp", "tsp", "pinch", "handful", "inch", "g", "kg", "ml", "litre"}
+    for key, eng in FOODS.items():
+        name = eng.split(" (")[0]
+
+        def add_name(m: re.Match, key=key, name=name) -> str:
+            prev = (m.group(1) or "").strip()
+            if prev.lower() in name.lower().split():
+                return m.group(0)
+            joiner = " of " if prev.lower() in _units else " "
+            return f"{prev}{joiner if prev else ''}{name} ({key})"
+        text = re.sub(rf"(\b[A-Za-z]+\s+)?\(\s*{re.escape(key)}\s*\)", add_name, text, flags=re.I)
+    # "(aanch)", "(tez)": glossary words the model pasted into brackets
+    text = re.sub(r"\s*\(\s*(?:" + "|".join(map(re.escape, COOKING_WORDS)) + r"|tez|dheemi|dheema|kadhai|patila|patile)\s*\)",
+                  "", text, flags=re.I)
+    # "2 tsp of tea leaves (chai patti) of dry tea leaves (chai patti)": say it once
+    for key in FOODS:
+        first = re.search(rf"\(\s*{re.escape(key)}\s*\)", text, re.I)
+        if first:
+            rest = text[first.end():]
+            rest = re.sub(rf"\s+of\s+[A-Za-z ]{{0,30}}\(\s*{re.escape(key)}\s*\)", "", rest, flags=re.I)
+            text = text[:first.end()] + rest
+    return text
+
+
+QTY_RE = re.compile(r"\b\d+(?:[./]\d+)?(?:\s*-\s*\d+(?:/\d+)?)?\s*(?:cups?|tbsp|tsp|kg|kilo|grams?|gm|g|ml|"
+                    r"litres?|liters?|l|mutthi|katori|pinch|handful)\b(?:\s+of)?", re.I)
+
+
+def _short(q: str) -> str:
+    return re.sub(r"\s*\(~[^)]*\)", "", q)
+
+
+def _ground_quantities(instruction: str, quote: str, fallback: dict[str, str] | None = None) -> str:
+    """Replace a made-up amount in a step with the one the kitchen table gives for her words
+    (from this step's words, or else from the ingredient list)."""
+    here = {k: [a for a in v if not a.exact] for k, v in ingredient_amounts(quote or "").items()}
+    here = {k: v for k, v in here.items() if v}
+    fallback = fallback or {}
+    if not here and not fallback:
+        return instruction
+
+    def fix(m: re.Match) -> str:
+        after = instruction[m.end():m.end() + 45]
+        aw = _words(after)
+        foods = [k for k in food_keys(after) if k in here or k in fallback]
+        tools = keys_in(after, NOT_FOOD)
+        first_food = min((_pos(k, aw) for k in foods), default=10**6)
+        first_tool = min((aw.find(f" {k} ") for k in tools), default=10**6)
+        if foods and first_food < first_tool:
+            k = min(foods, key=lambda f: _pos(f, aw))
+            return f"{_short(here[k][0].quantity) if k in here else fallback[k]} of"
+        if tools:  # "3 tbsp of chamach (oil)" -> the food she measured with that spoon
+            kinds = {NOT_FOOD[t] for t in tools}
+            hit = [k for k, v in here.items() if kinds & {NOT_FOOD[t] for t in keys_in(v[0].phrase, NOT_FOOD)}]
+            if len(hit) == 1:
+                tail = re.match(r"\s*(?:" + "|".join(tools) + r")\s*(?:\([^)]*\))?", after, re.I)
+                if tail:
+                    nonlocal_tail.append(tail.end())
+                    return f"{_short(here[hit[0]][0].quantity)} of {hit[0]}"
+        return m.group(0)
+
+    out, pos = [], 0
+    for m in QTY_RE.finditer(instruction):
+        nonlocal_tail: list[int] = []
+        out.append(instruction[pos:m.start()])
+        out.append(fix(m))
+        pos = m.end() + (nonlocal_tail[0] if nonlocal_tail else 0)
+    out.append(instruction[pos:])
+    return "".join(out)
+
+
+_HI_NUM = {"ek": 1, "do": 2, "teen": 3, "tin": 3, "char": 4, "chaar": 4, "paanch": 5, "chhe": 6, "saat": 7, "aath": 8,
+           "nau": 9, "das": 10, "barah": 12, "pandrah": 15,
+           "bees": 20, "pachees": 25, "tees": 30, "chaalis": 40, "pachaas": 50}
+_SPOKEN_TIME = re.compile(r"\b((?:" + "|".join(_HI_NUM) + r"|\d+)(?:\s*(?:-|se)?\s*(?:" + "|".join(_HI_NUM)
+                          + r"|\d+))?|aadha|dedh)\s+(minute|minat|mint|min|ghanta|ghante|hour|seeti|siti|whistle)", re.I)
+
+
+def spoken_time(quote: str) -> str | None:
+    """'das pandrah minute' -> '10-15 min', 'aadha ghanta' -> '30 min'."""
+    m = _SPOKEN_TIME.search(quote or "")
+    if not m:
+        return None
+    num, unit = m.group(1).lower(), m.group(2).lower()
+    if num == "aadha":
+        return "30 min" if unit.startswith(("ghant", "hour")) else None
+    if num == "dedh":
+        return "1 hr 30 min" if unit.startswith(("ghant", "hour")) else None
+    vals = [int(w) if w.isdigit() else _HI_NUM[w] for w in re.findall(r"\d+|[a-z]+", num) if w.isdigit() or w in _HI_NUM]
+    span = "-".join(str(v) for v in vals)
+    if unit.startswith(("seeti", "siti", "whistle")):
+        return f"{span} whistles (pressure cooker)"
+    return f"{span} hr" if unit.startswith(("ghant", "hour")) else f"{span} min"
+
+
+def _position(quote: str | None, transcript_words: str) -> int | None:
+    if not quote:
+        return None
+    w = _words(quote).split()
+    for n in (5, 4, 3):
+        for start in range(0, max(1, len(w) - n + 1)):
+            probe = " " + " ".join(w[start:start + n]) + " "
+            if len(probe) > 8 and (pos := transcript_words.find(probe)) >= 0:
+                return pos
+    return None
+
+
+# Her own "ready when" words -> a cue a first-timer understands.
+CUES: list[tuple[str, str]] = [
+    (r"kacc?ha ?pan", "the raw smell is gone"),
+    (r"gehra|gahra", "the colour turns a shade darker"),
+    (r"chamak", "it looks glossy"),
+    (r"\bsukh", "the liquid has dried up"),
+    (r"patla", "it turns runny again (that's normal, keep going)"),
+    (r"(?:ghee|tel|oil)\s+kinaa?re chhod|kinaa?re chhod", "the fat separates at the edges: it's done"),
+    (r"khu?s?h?bu|khushboo|khusboo|mehak|mahak", "it smells fragrant"),
+    (r"golden|suneh?a?ra|sunah?a?ra", "it turns golden"),
+    (r"\bga+(?:dh|rh|r)a+h?\b|gaadha|gadha", "it thickens"),
+    (r"\bubaal|\bubal", "it comes to a boil"),
+    (r"upar tak|upar aa", "it rises to the top of the pot"),
+    (r"\btaar\b", "the syrup forms a thread between two fingers"),
+    (r"gal jaa|pak jaa|naram", "it is soft and cooked through"),
+    (r"pighal", "it has melted"),
+    (r"phool", "it puffs up"),
+    (r"chipak", "it sticks together"),
+]
+_META_TIP = re.compile(r"exact (?:amount|time)|same order|sensory cue|transcript|glossary|mentioned|"
+                       r"not an ingredient|utensil|for measuring", re.I)
+_GENERIC_Q = re.compile(r"exact hai|quantity exact|is .* exact|\bquantity\b", re.I)
+
+
+def _ground_cues(steps: list, language: str = "english") -> None:
+    """Keep a 'ready when' only where her words for that step back it; otherwise build it from her words."""
+    for s in steps:
+        quote = (s.dadi_quote or "").lower()
+        mine = [text for pat, text in CUES if re.search(pat, quote)]
+        cue_ok = s.sensory_cue and any(
+            re.search(pat, quote) for pat, _ in CUES
+            if re.search(pat, s.sensory_cue.lower()) or _overlap(s.sensory_cue, quote))
+        if mine:  # her words, made clear; the model's version of them is often just "Bhoon"
+            if language == "hindi":
+                s.sensory_cue = "; ".join(CUES_HI.get(m, m) for m in mine)
+            else:
+                s.sensory_cue = "; ".join(mine)
+                s.sensory_cue = s.sensory_cue[:1].upper() + s.sensory_cue[1:]
+        elif not cue_ok:
+            s.sensory_cue = None
+
+
+def _attach_orphans(steps: list, transcript: str, language: str) -> None:
+    """'jab tak sunahara na ho jaaye' in a sentence no step quoted: it belongs to the step just before it."""
+    tw = _words(transcript)
+    starts = [_position(s.dadi_quote, tw) for s in steps]
+    quoted = " ".join(_words(s.dadi_quote or "") for s in steps)
+    for span in decode(transcript):
+        if span.kind not in ("cue", "time"):  # amounts and heat are handled elsewhere
+            continue
+        said = " ".join(_words(transcript[span.start:span.end]).split())
+        if f" {said} " in quoted:
+            continue  # already in a step's own words
+        where = tw.find(f" {said} ")
+        owner = max((i for i, p in enumerate(starts) if p is not None and p <= where), default=None,
+                    key=lambda i: starts[i])
+        if owner is None:
+            continue
+        st = steps[owner]
+        if span.kind == "time" and not st.time_hint:
+            st.time_hint = span.label
+        elif span.kind == "cue":
+            text = CUES_HI.get(span.label, span.label) if language == "hindi" else span.label
+            if not st.sensory_cue:
+                st.sensory_cue = text[:1].upper() + text[1:]
+            elif text.lower() not in st.sensory_cue.lower():
+                st.sensory_cue += "; " + text
+
+
+def _overlap(a: str, b: str) -> bool:
+    wa = {w for w in _words(a).split() if len(w) > 4}
+    return bool(wa & set(_words(b).split()))
+
+
+# What she tells you to do, in her words -> a short instruction, added if the model left it out.
+ACTIONS: list[tuple[str, str, str]] = [
+    (r"chhaan|chhan ke|chaan ke", "strain", "Strain it"),
+    (r"pila de|parosna|paros de|kha le|khao\b|\bkha\.|ke saath kha|serve", "serve", "Serve"),
+]
+_FILLER = re.compile(r"desired consistency|becomes fragrant|aroma is strong|until done|to taste\b", re.I)
+
+
+def _drop_invented(instruction: str, said: set[str]) -> str:
+    """'Add a little salt and cook...' when she never said salt: drop that part."""
+    parts = re.split(r"(?<=[.!])\s+|,\s*|\s+and\s+(?=(?:add|cook|stir|put|mix|then)\b)", instruction)
+    keep = []
+    for p in parts:
+        foods = food_keys(p) if re.match(r"\s*(?:then\s+)?(?:add|put|mix in|sprinkle|pour|use|stir in)\b", p, re.I) else []
+        if foods and not any(f in said or FOODS[f] in {FOODS[x] for x in said} for f in foods):
+            continue
+        keep.append(p.strip().rstrip("."))
+    if not keep or keep == [p.strip().rstrip(".") for p in parts]:
+        return instruction
+    text = ". ".join(k[:1].upper() + k[1:] for k in keep if k)
+    return text + "."
+
+
+def _add_actions(s) -> None:
+    quote = (s.dadi_quote or "").lower()
+    extra = []
+    for pat, word, text in ACTIONS:
+        if re.search(pat, quote) and word not in s.instruction.lower():
+            extra.append(text + (" hot" if word == "serve" and "garam" in quote else ""))
+    if extra:
+        base = s.instruction.rstrip(".")
+        if _FILLER.search(base):  # "cook until the aroma is strong" when she said "strain and serve"
+            base = ""
+        s.instruction = ((base + ". ") if base else "") + " and ".join(
+            e if i == 0 else e[0].lower() + e[1:] for i, e in enumerate(extra)) + "."
+
+
+def _mention_forgotten(steps: list) -> None:
+    """A food she adds in this step's words but no step's instruction mentions: say it."""
+    all_text = " ".join(s.instruction for s in steps)
+    named = set(food_keys(all_text))
+    for s in steps:
+        if not re.search(r"\bdaal|\bdal de|\bdaalo|\bmila|\badd\b|\bdalna", s.dadi_quote or "", re.I):
+            continue
+        for k in keys_in(s.dadi_quote or "", FOODS):
+            if k not in named and FOODS[k] not in {FOODS[x] for x in named}:
+                s.instruction = s.instruction.rstrip(".") + f". Add {k} ({gloss(k)}) too."
+                named.add(k)
+
+
+def _questions(r: Recipe) -> list:
+    """Ask her about the amounts we could only estimate, least certain first."""
+    from .schema import Question
+    rank = {"low": 0, "medium": 1, "high": 2}
+    est = []
+    for i in r.ingredients:
+        if not (i.is_estimate and i.original_phrase):
+            continue
+        word = (i.local_name or i.name.split(" (")[0]).split()[0].lower()
+        phrase = i.original_phrase.split(" … ")[0]
+        conf = measures.estimate(phrase, word).confidence
+        if conf != "high":
+            est.append((rank.get(conf, 1), word, phrase, i))
+    out = []
+    for _, word, phrase, i in sorted(est, key=lambda e: e[0])[:3]:
+        out.append(Question(question=f'Dadi, {word} "{phrase}" matlab kitna? Chammach ya katori mein batao.',
+                            why=f"Abhi {i.quantity} hai, kitchen table ka andaaz. Aapka asli andaaz chahiye."))
+    return out
+
+
+# Dishes she might name, so a copied or made-up title can be replaced with the real one.
+DISHES = [
+    "gajar ka halwa", "moong dal ka halwa", "sooji ka halwa", "atte ka halwa", "halwa", "masala chai", "adrak wali chai",
+    "chai", "kadha", "sarson ka saag", "saag", "makki ki roti", "til ke laddoo", "gond ke laddoo", "besan ke laddoo",
+    "laddoo", "pinni", "gajak", "chikki", "kheer", "phirni", "rajma", "chole", "kadhi", "dal makhani", "dal",
+    "khichdi", "pulao", "biryani", "paratha", "aloo paratha", "gobhi paratha", "methi thepla", "poha", "upma",
+    "dosa", "idli", "sambar", "rasam", "pakode", "pakora", "samosa", "matar paneer", "palak paneer", "paneer",
+    "aloo gobhi", "baingan bharta", "bhindi", "raita", "achaar", "malpua", "gulab jamun", "jalebi", "panjiri",
+]
+_EXAMPLE_VALUES = {"dadi ka gajar ka halwa", "4-5 people", "1 hr 15 min"}
+
+
+_OF = {"laddoo": "ke", "halwa": "ka", "saag": "ka", "kheer": "ki", "paratha": "ka", "pakode": "ke",
+       "pakora": "ke", "raita": "ka", "achaar": "ka", "pulao": "ka", "kadha": "ka"}
+
+
+def dish_in(transcript: str) -> str | None:
+    t = _words(transcript)
+    for d in sorted(DISHES, key=len, reverse=True):
+        if f" {d} " in t:
+            if d in _OF:  # "laddoo" alone -> "til ke laddoo", from the first food she names
+                first = next((k for k in keys_in(transcript, FOODS) if k not in negated(transcript)
+                              and k not in ("paani", "pani", "ghee", "tel", "namak", "cheeni", "gud")), None)
+                if first:
+                    return f"{first} {_OF[d]} {d}"
+            return d
+    m = re.search(r"\b(\w+ (?:ka|ki|ke) \w+)\s+(?:banana|banane|bana|ke liye|ki recipe)", transcript.lower())
+    return m.group(1) if m else None
+
+
+_TITLE_VERB = re.compile(r"\b(?:banana|banane|banaye|banaiye|kaise|bana le|recipe ki)\b", re.I)
+
+
+def main_food(transcript: str) -> str | None:
+    """The food the dish is built on: the first vegetable, flour, grain or khoya she names."""
+    keys = [k for k in keys_in(transcript, FOODS) if k not in negated(transcript) and "(to serve)" not in FOODS[k]]
+    for k in keys:
+        if measures.categorize(k) in ("produce", "flour", "khoya") or k in ("dal", "chawal", "rajma", "chana",
+                                                                             "moong dal", "paneer", "chai patti"):
+            return k
+    return keys[0] if keys else None
+
+
+def _title_ok(title: str, transcript: str) -> bool:
+    if _TITLE_VERB.search(title):
+        return False
+    words = [w for w in _words(title).split() if w not in {"dadi", "nani", "maa", "mummy", "ka", "ki", "ke", "the",
+                                                          "recipe", "style", "homemade", "special", "and", "with"}
+             and w not in NOT_FOOD and not any(w in c.split() for c in COOKING_WORDS)]
+    t = _words(transcript)
+    # the dish name can add a word she didn't say ("halwa"), but its main food must be in her words
+    def said(w: str) -> bool:
+        return f" {w} " in t or f" {w}s " in t or (w in ENGLISH_TO_KEY and f" {ENGLISH_TO_KEY[w]} " in t)
+    foods = [w for w in words if w in FOODS or w in ENGLISH_TO_KEY]
+    return bool(words) and (all(said(w) for w in foods) if foods else any(said(w) for w in words))
+
+
+def _minutes(hint: str | None) -> float:
+    if not hint:
+        return 0
+    nums = [float(x) for x in re.findall(r"\d+", hint)]
+    if not nums or "whistle" in hint:
+        return 15 if hint and "whistle" in hint else 0
+    mid = sum(nums[:2]) / len(nums[:2])
+    return mid * 60 if "hr" in hint else mid
+
+
+def _total_time(steps: list) -> str | None:
+    mins = sum(_minutes(s.time_hint) for s in steps)
+    if not mins:
+        return None
+    mins = int(round((mins + 10) / 5) * 5)  # + a little for prep
+    return f"about {mins // 60} hr {mins % 60} min".replace(" 0 min", "") if mins >= 60 else f"about {mins} min"
+
+
+_TIP_STOP = {"which", "their", "there", "these", "those", "about", "after", "before", "first", "while", "until",
+             "should", "would", "could", "always", "never", "better", "little", "using", "taste"}
+
+
+def _grounded_tip(tip: str, transcript: str) -> bool:
+    """A 'dadi's secret' must come from her words, not from the model's general knowledge."""
+    if _META_TIP.search(tip):
+        return False
+    t = set(_words(transcript).split())
+    words = {w for w in _words(tip).split() if len(w) > 4 and w not in _TIP_STOP}
+    return len(words & t) >= 2 or bool(re.search(r"[\u0900-\u097f]", tip) and len(words & t) >= 1)
+
+
+CUES_HI = {
+    "the raw smell is gone": "कच्चापन चला जाए", "the colour turns a shade darker": "रंग थोड़ा गहरा हो जाए",
+    "it looks glossy": "चमकने लगे", "the liquid has dried up": "पानी/दूध सूख जाए",
+    "it turns runny again (that's normal, keep going)": "फिर से पतला हो जाए (घबराएँ नहीं)",
+    "the fat separates at the edges: it's done": "घी किनारे छोड़ने लगे: बन गया", "it smells fragrant": "खुशबू आने लगे",
+    "it turns golden": "सुनहरा हो जाए", "it thickens": "गाढ़ा हो जाए", "it comes to a boil": "उबाल आ जाए",
+    "it rises to the top of the pot": "ऊपर तक आ जाए", "the syrup forms a thread between two fingers": "चाशनी में तार बनने लगे",
+    "it is soft and cooked through": "अच्छी तरह पक कर नरम हो जाए", "it has melted": "पिघल जाए", "it puffs up": "फूल जाए",
+    "it sticks together": "आपस में चिपकने लगे",
+}
+
+
+def clean(recipe: Recipe, transcript: str, output_language: str = "english", refine: bool = False) -> Recipe:
+    """Fix the usual small-model slips. Never invents content; only corrects, grounds and trims."""
+    r = recipe.model_copy(deep=True)
+    amounts = ingredient_amounts(transcript)
+    mentioned = [k for k in keys_in(transcript, FOODS) if k not in negated(transcript)]
+
+    # 1. ingredients: drop utensils, fix names, ground amounts in the kitchen table
+    kept: list[Ingredient] = []
+    covered: set[str] = set()
+    for ing in r.ingredients:
+        text = f"{ing.name} {ing.local_name or ''}"
+        keys = [k for k in food_keys(text, mentioned) if k in mentioned] or food_keys(text, mentioned)
+        if not keys and keys_in(text, NOT_FOOD):
+            continue  # "Chammach (oil)" is a spoon, not an ingredient
+        if keys and all(k in covered for k in keys):
+            continue  # duplicate
+        covered.update(keys)
+        _rename(ing, keys, output_language)
+        found = list({(a.phrase, a.quantity, a.exact): a for k in keys for a in amounts.get(k, [])}.values())
+        vague = [a for a in found if not a.exact]
+        exact = [a for a in found if a.exact]
+        if exact and not (refine and not ing.is_estimate):
+            ing.quantity, ing.is_estimate = exact[0].quantity, False
+            ing.original_phrase = ing.estimate_note = None
+        elif vague and (ing.is_estimate or not refine) and not any(a.exact for a in found):
+            ing.quantity = " + ".join(a.quantity for a in vague) + (" later" if len(vague) > 1 else "")
+            ing.original_phrase = " … ".join(a.phrase for a in vague)
+            ing.estimate_note = " ".join(dict.fromkeys(a.note for a in vague))
+            ing.is_estimate = True
+        elif ing.is_estimate and ing.original_phrase and not refine:
+            est = measures.estimate(ing.original_phrase, " ".join(keys) or ing.name)
+            if est.quantity != "unknown":
+                ing.quantity = est.quantity + (f" ({est.metric})" if est.metric not in ("-", "") else "")
+                ing.estimate_note = est.note
+        kept.append(ing)
+
+    # foods she clearly named that the model forgot
+    for key in mentioned:
+        if (key in covered or (key in ("paani", "pani") and not amounts.get(key)) or "(to serve)" in FOODS[key]
+                or FOODS[key] in {FOODS[c] for c in covered}):
+            continue
+        vague = [a for a in amounts.get(key, []) if not a.exact]
+        exact = [a for a in amounts.get(key, []) if a.exact]
+        ing = Ingredient(name=key, local_name=None,
+                         quantity=exact[0].quantity if exact else
+                         (" + ".join(a.quantity for a in vague) if vague else "to taste"),
+                         original_phrase=" … ".join(a.phrase for a in vague) or None,
+                         is_estimate=not exact,
+                         estimate_note=(" ".join(dict.fromkeys(a.note for a in vague)) or
+                                        "She didn't say how much. Ask her.") if not exact else None)
+        _rename(ing, [key], output_language)
+        kept.append(ing)
+        covered.add(key)
+    # her order, and a capital letter: "ghee" -> "Ghee"
+    tw0 = _words(transcript)
+    def first_said(ing: Ingredient) -> int:
+        ps = [_pos(k, tw0) for k in food_keys(f"{ing.name} {ing.local_name or ''}", mentioned)]
+        ps = [p for p in ps if p >= 0]
+        return min(ps) if ps else 10**6
+    kept.sort(key=first_said)
+    for ing in kept:
+        ing.name = ing.name[:1].upper() + ing.name[1:]
+    r.ingredients = kept
+
+    # what each ingredient's amount is, for steps whose own words don't say it
+    fallback: dict[str, str] = {}
+    for ing in r.ingredients:
+        for k in food_keys(f"{ing.name} {ing.local_name or ''}", mentioned)[:1]:
+            if "+" not in ing.quantity and not ing.quantity.startswith(("start", "to taste")):
+                fallback[k] = _short(ing.quantity)
+
+    # 2. steps: her order, honest heat and time, no copy-pasted cues
+    tw = _words(transcript)
+    pos = [_position(s.dadi_quote, tw) for s in r.steps]
+    last = -1
+    order = []
+    for i, p in enumerate(pos):
+        last = p if p is not None else last
+        order.append((last, i))
+    steps = [r.steps[i] for _, i in sorted(order)]
+    prev_quote = None
+    for n, s in enumerate(steps, 1):
+        s.number = n
+        s.instruction = _fix_words(_ground_quantities(s.instruction, s.dadi_quote or "", fallback))
+        if s.sensory_cue:
+            s.sensory_cue = _fix_words(s.sensory_cue)
+        said = f"{s.dadi_quote or ''}"
+        if s.heat not in ("none", "off") and not HEAT_WORDS.search(said):
+            s.heat = "none"
+        elif HEAT_WORDS.search(said):  # she said it: her word wins over the model's
+            low = said.lower()
+            said_heat = ("low" if re.search(r"dh[ie]e?m|\bslow\b|\blow\b|halki aa?n?ch", low) else
+                         "high" if re.search(r"\btez\b|\bhigh\b|full aanch", low) else
+                         "medium" if re.search(r"medium|\bmadhyam", low) else None)
+            if said_heat:
+                s.heat = said_heat
+        if spoken := spoken_time(said):
+            s.time_hint = spoken
+        elif s.time_hint and not TIME_WORDS.search(said):
+            s.time_hint = None
+        if s.sensory_cue and any(g in s.sensory_cue.lower() for g in GENERIC_CUES):
+            s.sensory_cue = None
+        if s.dadi_quote and s.dadi_quote == prev_quote:
+            s.dadi_quote = None
+        else:
+            prev_quote = s.dadi_quote
+    # a step whose words are only a piece of another step's words is a repeat
+    norm = [" ".join(_words(s.dadi_quote or "").split()) for s in steps]
+    steps = [s for i, s in enumerate(steps)
+             if not norm[i] or not any(j != i and norm[i] in norm[j] and (len(norm[j]) > len(norm[i]) or j < i)
+                                       for j in range(len(steps)) if norm[j])]
+    steps = [s for s in steps if s.dadi_quote or keys_in(s.instruction, FOODS) or food_keys(s.instruction)
+             or re.search(r"serve|garnish|khaa", s.instruction, re.I)]  # "let it rest": she never said that
+    for n, s in enumerate(steps, 1):
+        s.number = n
+    said = set(mentioned)
+    for s in steps:
+        s.instruction = _drop_invented(s.instruction, said)
+        _add_actions(s)
+    _ground_cues(steps, output_language)
+    _attach_orphans(steps, transcript, output_language)
+    _mention_forgotten(steps)
+    r.steps = steps
+    r.dadi_tips = [t for t in r.dadi_tips if _grounded_tip(t, transcript)]
+    if not _title_ok(r.title, transcript):
+        dish = dish_in(transcript)
+        main = main_food(transcript)
+        r.title = (" ".join(w if w in ("ka", "ki", "ke") else w.capitalize() for w in dish.split()) if dish else
+                   f"Dadi's {main.title()} recipe" if main else
+                   ("दादी की रेसिपी" if output_language == "hindi" else "Dadi's recipe"))
+    if r.total_time.strip().lower() in _EXAMPLE_VALUES or not re.search(r"\d", r.total_time):
+        r.total_time = _total_time(r.steps) or "ask her"
+    if r.servings.strip().lower() in _EXAMPLE_VALUES:
+        r.servings = "about 4 (estimate)"
+    if not r.questions_for_cook or all(_GENERIC_Q.search(q.question) for q in r.questions_for_cook):
+        r.questions_for_cook = _questions(r)
+    else:
+        r.questions_for_cook = [q for q in r.questions_for_cook if not _GENERIC_Q.search(q.question)]
+    for q in r.questions_for_cook:  # the amounts in a question are the model's guesses: ask plainly
+        q.question = re.sub(r"\s{2,}", " ", QTY_RE.sub("", _fix_words(q.question))).replace(" ,", ",")
+    # questions about amounts the table already answered well are noise; keep the rest
+    return r
+
+
+# --- The "Andaaz decoder": her words, with every vague amount, time and cue explained --------------
+
+@dataclass
+class Span:
+    start: int
+    end: int
+    kind: str      # "amount" | "heat" | "time" | "cue"
+    label: str     # what it means, e.g. "3/4 cup (~150 g) of sugar"
+
+
+def decode(transcript: str) -> list[Span]:
+    """Where in her words each vague amount, time and 'ready when' cue is, and what it means."""
+    low = transcript.lower()
+    spans: list[Span] = []
+    for key, amts in ingredient_amounts(transcript).items():
+        kpos = low.find(key)
+        for a in amts:
+            if a.exact:
+                continue
+            hits = [m.start() for m in re.finditer(re.escape(a.phrase.lower()), low)]
+            if not hits:
+                continue
+            start = min(hits, key=lambda h: abs(h - kpos))
+            eng = FOODS[key].split(" (")[0]
+            name = key if eng.lower() == key else f"{key} ({eng})"
+            spans.append(Span(start, start + len(a.phrase), "amount", f"{_short(a.quantity)} of {name}"))
+    for m in re.finditer(r"\b(dh[ie]e?m[ie]?|halki|tez|tej|medium|madhyam|full|slow|low|high)\s+(aa?n?ch|aanch|flame|gas)\b",
+                         low):
+        word = m.group(1)
+        level = ("low" if re.match(r"dh|halki|slow|low", word) else "high" if re.match(r"tez|tej|full|high", word)
+                 else "medium")
+        spans.append(Span(m.start(), m.end(), "heat", f"{level} flame"))
+    for m in _SPOKEN_TIME.finditer(transcript):
+        if t := spoken_time(m.group(0)):
+            spans.append(Span(m.start(), m.end(), "time", t))
+    for pat, text in CUES:
+        for m in re.finditer(pat, low):
+            # stretch to whole words: "gehra" -> "gehra ho jaaye"
+            end = m.end() + (len(re.match(r"\w*", low[m.end():]).group(0)))
+            spans.append(Span(m.start(), end, "cue", text))
+    spans.sort(key=lambda s: (s.start, -(s.end - s.start)))
+    out: list[Span] = []
+    for s in spans:
+        if out and s.start == out[-1].start and s.end == out[-1].end and s.kind == out[-1].kind == "amount":
+            q_prev, _, n_prev = out[-1].label.partition(" of ")
+            q_new, _, n_new = s.label.partition(" of ")
+            out[-1].label += f", {n_new}" if q_prev == q_new else f"; {s.label}"  # "ek mutthi" -> kaju, badam, kishmish
+        elif not out or s.start >= out[-1].end:
+            out.append(s)
+    return out

@@ -1,0 +1,572 @@
+import json
+
+import pytest
+
+from andaaz import measures, render
+from andaaz.mock import mock_recipe
+from andaaz.transcribe import media_format, parse_transcript
+
+
+@pytest.mark.parametrize("phrase,ingredient,expected", [
+    ("chutki bhar", "elaichi", "1/8 tsp"),
+    ("thoda sa", "ghee", "1-2 tbsp"),
+    ("thoda sa", "haldi", "1/2 tsp"),
+    ("ek mutthi", "kaju badam kishmish", "1/4 cup"),
+    ("ek katori", "doodh", "3/4 cup"),
+    ("do teen", "elaichi", "2-3 pieces"),
+    ("swaad anusaar", "namak", "start with 1/4 tsp"),
+    ("bahut saara", "ghee", "1/2 cup"),
+    ("ek glass", "paani", "1 cup"),
+])
+def test_estimates(phrase, ingredient, expected):
+    assert measures.estimate(phrase, ingredient).quantity == expected
+
+
+def test_category_prefers_longest_keyword():
+    assert measures.categorize("kali mirch") == "spice"
+    assert measures.categorize("gajar") == "produce"
+    assert measures.categorize("something odd") == "other"
+
+
+def test_unknown_phrase_is_low_confidence():
+    e = measures.estimate("jitna mann kare utna", "xyz")
+    assert e.confidence == "low"
+
+
+def test_every_estimate_has_a_quantity():
+    for _, key in measures.PHRASES:
+        for cat in measures.CATEGORY_KEYWORDS:
+            assert measures.estimate(key, cat).quantity  # no crash, something returned
+
+
+def test_media_format():
+    assert media_format("voice.opus") == "ogg"
+    assert media_format("a.M4A") == "m4a"
+    with pytest.raises(ValueError):
+        media_format("a.txt")
+
+
+def test_parse_transcript():
+    data = {"results": {"transcripts": [{"transcript": "pehle gajar dho le"}]}}
+    assert parse_transcript(data) == "pehle gajar dho le"
+
+
+def test_render_mock_recipe():
+    r, _ = mock_recipe()
+    md = render.to_markdown(r)
+    assert "# Dadi ka Gajar ka Halwa" in md and "estimate" in md and "Ready when" in md
+    assert "Made with Andaaz Se" in render.to_whatsapp(r)
+    r2, _ = mock_recipe(answers={"q": "a"})
+    assert not r2.questions_for_cook
+
+
+def test_agent_tool_and_model_fallback(monkeypatch):
+    from andaaz import agent
+
+    out = json.loads(agent.estimate_quantity("thoda sa", "ghee"))
+    assert out["quantity"] == "1-2 tbsp"
+
+    calls = []
+    recipe, _ = mock_recipe()
+
+    class FakeAgent:
+        def __init__(self, model, **kw):
+            self.model_id = model.config["model_id"]
+            assert agent.estimate_quantity in kw["tools"]
+
+        def __call__(self, prompt, structured_output_model):
+            calls.append(self.model_id)
+            if len(calls) == 1:
+                raise Exception("AccessDeniedException: You don't have access to the model")
+
+            class Res:
+                structured_output = recipe
+            return Res()
+
+    monkeypatch.setattr(agent, "Agent", FakeAgent)
+    monkeypatch.setattr(agent.settings, "model_ids", ["model-a", "model-b"])
+    got, used = agent.make_recipe("pehle gajar dho le")
+    assert used == "model-b" and calls == ["model-a", "model-b"] and got.title == recipe.title
+
+
+def test_agent_does_not_swallow_real_errors(monkeypatch):
+    from andaaz import agent
+
+    class Boom:
+        def __init__(self, *a, **k): ...
+        def __call__(self, *a, **k): raise ValueError("bad transcript")
+
+    monkeypatch.setattr(agent, "Agent", Boom)
+    monkeypatch.setattr(agent.settings, "model_ids", ["m"])
+    with pytest.raises(ValueError):
+        agent.make_recipe("x")
+
+
+def test_parse_transcript_with_two_speakers():
+    data = {"results": {
+        "transcripts": [{"transcript": "ghee daal kitna dadi thoda sa"}],
+        "audio_segments": [
+            {"transcript": "ghee daal", "speaker_label": "spk_0"},
+            {"transcript": "kitna dadi?", "speaker_label": "spk_1"},
+            {"transcript": "thoda sa,", "speaker_label": "spk_0"},
+            {"transcript": "do chammach", "speaker_label": "spk_0"},
+        ]}}
+    assert parse_transcript(data) == "Speaker 1: ghee daal\nSpeaker 2: kitna dadi?\nSpeaker 1: thoda sa, do chammach"
+
+
+def test_parse_transcript_single_speaker_is_plain():
+    data = {"results": {"transcripts": [{"transcript": "ghee daal"}],
+                        "audio_segments": [{"transcript": "ghee daal", "speaker_label": "spk_0"}]}}
+    assert parse_transcript(data) == "ghee daal"
+
+
+def test_card_document_is_escaped_html():
+    r, _ = mock_recipe()
+    r.title = "Halwa <script>"
+    doc = render.card_document(r)
+    assert doc.startswith("<!DOCTYPE html>") and "&lt;script&gt;" in doc and "<script>" not in doc
+
+
+def test_output_language_reaches_prompt(monkeypatch):
+    from andaaz import agent
+    seen = {}
+    monkeypatch.setattr(agent, "_run", lambda p, *a, **k: seen.setdefault("p", p) and (None, "m"))
+    agent.make_recipe("x", output_language="hindi")
+    assert "Devanagari" in seen["p"]
+
+
+def test_step_script():
+    from andaaz.speak import step_script
+    assert step_script(2, "Add milk.", "milk dries up") == "Step 2. Add milk. It's ready when: milk dries up"
+
+
+def test_find_phrases_and_hints():
+    found = dict((k, p) for p, k in measures.find_phrases("do teen bade chammach ghee, thoda sa mawa"))
+    assert found["bigspoon"] == "bade chammach" and found["little"] == "thoda sa" and found["few"] == "do teen"
+
+
+def test_local_mode_uses_ollama_json_mode_and_checks_result(monkeypatch):
+    from andaaz import agent
+    recipe, _ = mock_recipe()
+    monkeypatch.setattr(agent.settings, "mode", "local")
+    monkeypatch.setattr(agent.settings, "local_llm", "ollama")
+    monkeypatch.delenv("ANDAAZ_LOCAL_TOOLS", raising=False)
+    prompts = []
+
+    class FakeAgent:
+        def __init__(self, model, **kw):
+            assert type(model).__name__ == "OllamaModel"
+            assert model.config["additional_args"] == {"think": False}
+            assert kw.get("tools") is None  # small models: one JSON call, no tool loop
+
+        def structured_output(self, model_cls, prompt):
+            prompts.append(prompt)
+            return recipe
+
+    monkeypatch.setattr(agent, "Agent", FakeAgent)
+    got, name = agent.make_recipe("Kadhai mein thoda sa ghee daal")
+    assert got.ingredients and name.startswith("ollama/")
+    assert "thoda sa" in prompts[0] and "1-2 tbsp" in prompts[0]  # kitchen amounts reached the model
+    assert "ghee" in prompts[0] and "GLOSSARY" in prompts[0]
+
+
+def test_local_mode_connection_error_is_friendly(monkeypatch):
+    from andaaz import agent
+    monkeypatch.setattr(agent.settings, "mode", "local")
+
+    class Down:
+        def __init__(self, *a, **k): ...
+        def __call__(self, *a, **k): raise ConnectionError("Failed to connect to Ollama")
+        def structured_output(self, *a, **k): raise ConnectionError("Failed to connect to Ollama")
+
+    monkeypatch.setattr(agent, "Agent", Down)
+    with pytest.raises(RuntimeError, match="Ollama"):
+        agent.make_recipe("x")
+
+
+def test_local_stt(monkeypatch):
+    from andaaz import local_stt
+
+    class Seg:
+        def __init__(self, t): self.text = t
+
+    class Info:
+        language = "hi"
+
+    class FakeWhisper:
+        def transcribe(self, audio, **kw):
+            assert kw["language"] == "hi" and "thoda sa" in kw["initial_prompt"]
+            return iter([Seg(" pehle gajar "), Seg("dho le ")]), Info()
+
+    monkeypatch.setattr(local_stt, "_model", lambda size, device="cpu": FakeWhisper())
+    monkeypatch.setattr(local_stt, "decode_audio", lambda b: b)
+    out = local_stt.transcribe_local(b"x", "a.ogg", "hindi")
+    assert out["text"] == "pehle gajar dho le" and out["language"].startswith("hi")
+
+
+def test_browser_voice_escapes_text():
+    from andaaz.browser_voice import speak_button_html
+    html_ = speak_button_html('Step 1. </script><b>"x"')
+    assert html_.count("</script>") == 1 and "\\u003c/script>" in html_
+
+
+# --- kitchen.py: checking a small local model's recipe against the transcript ---------------
+
+from pathlib import Path  # noqa: E402
+
+from andaaz import kitchen  # noqa: E402
+from andaaz.schema import Ingredient, Question, Recipe, Step  # noqa: E402
+
+TRANSCRIPT = (Path(__file__).parent.parent / "samples" / "gajar_halwa_transcript.txt").read_text()
+
+
+def _sloppy_recipe() -> Recipe:
+    """What qwen3:1.7b actually produced for the sample (trimmed): wrong names, a spoon as an
+    ingredient, sugar before milk, made-up amounts and the same heat/time on every step."""
+    I = Ingredient
+    ings = [I(name="Gajar (red Delhi carrots)", quantity="1 kg", is_estimate=False),
+            I(name="Ghee", quantity="1/2 cup", original_phrase="thoda sa ghee daal", is_estimate=True),
+            I(name="Doodh (full cream)", quantity="1 litre", is_estimate=False),
+            I(name="Cheeni", quantity="3/4 cup", original_phrase="andaaz se", is_estimate=True),
+            I(name="Chamach", quantity="3 tbsp", original_phrase="bade chammach", is_estimate=True),
+            I(name="Elaichi (cumin)", quantity="1 tsp", original_phrase="chutki bhar", is_estimate=True),
+            I(name="Mawa (sweetener)", quantity="1/2 cup", original_phrase="thoda sa", is_estimate=True)]
+    quotes = ["Kadhai mein thoda sa ghee daal, zyada nahi abhi.",
+              "Gajar daal de aur medium aanch pe bhoon, das pandrah minute",
+              "Phir cheeni daal, andaaz se, main toh ek katori daalti hoon.",
+              "Ab bachha hua ghee daal, do teen bade chammach, aur elaichi, chutki bhar pisi hui, ya chaar paanch daane kut ke.",
+              "Phir doodh daal, ek litre full cream doodh, poora."]
+    texts = ["Add 1/2 cup of ghee.", "Add gajar and cook.", "Add 3/4 cup of cheeni (chickpea flour).",
+             "Add 3 tbsp of chamach (oil) and 1 tsp of cumin (elaichi).", "Add milk."]
+    steps = [Step(number=i + 1, instruction=t, heat="medium", time_hint="20-25 min",
+                  sensory_cue="The mixture should be well combined.", dadi_quote=q)
+             for i, (t, q) in enumerate(zip(texts, quotes))]
+    return Recipe(title="Gajar ka Halwa", language_detected="Hinglish", servings="4", total_time="1 hr",
+                  winter_note="Warm.", ingredients=ings, steps=steps, confidence="medium",
+                  questions_for_cook=[Question(question="Dadi, 1/2 cup mawa kitna daala tha?", why="x")])
+
+
+def test_amounts_come_from_her_words():
+    am = kitchen.ingredient_amounts(TRANSCRIPT)
+    assert am["cheeni"][0].phrase == "ek katori" and am["cheeni"][0].quantity.startswith("3/4 cup")
+    assert am["elaichi"][0].quantity.startswith("1/8 tsp")
+    assert [a.phrase for a in am["ghee"]] == ["thoda sa", "do teen bade chammach"]
+    assert am["gajar"][0].exact and am["gajar"][0].quantity == "1 kg"
+
+
+def test_clean_fixes_small_model_slips():
+    r = kitchen.clean(_sloppy_recipe(), TRANSCRIPT, "english")
+    names = [i.name.lower() for i in r.ingredients]
+    assert not any("chamach" in n for n in names)                        # a spoon is not an ingredient
+    assert any("cardamom" in n for n in names) and not any("cumin" in n for n in names)
+    assert any("sugar" in n for n in names)
+    sugar = next(i for i in r.ingredients if "sugar" in i.name.lower())
+    assert sugar.quantity.startswith("3/4 cup") and sugar.original_phrase == "ek katori"
+    ghee = next(i for i in r.ingredients if i.name.lower().startswith("ghee"))
+    assert "+" in ghee.quantity                                          # added twice
+    assert any("kaju" in (i.local_name or "") or "cashew" in i.name.lower() for i in r.ingredients)  # forgotten food added back
+    quotes = [s.dadi_quote for s in r.steps]
+    assert quotes.index("Phir doodh daal, ek litre full cream doodh, poora.") < quotes.index(
+        "Phir cheeni daal, andaaz se, main toh ek katori daalti hoon.")  # milk before sugar, as she said
+    assert r.steps[1].time_hint == "10-15 min" and r.steps[1].heat == "medium"   # she said both here
+    assert r.steps[0].heat == "none" and r.steps[0].time_hint is None            # ...but not here
+    assert not any("well combined" in (s.sensory_cue or "") for s in r.steps)    # generic cues dropped
+    assert "darker" in (r.steps[1].sensory_cue or "")                            # her cue, from the next words
+    txt = " ".join(s.instruction for s in r.steps)
+    assert "chickpea" not in txt and "cumin" not in txt and "(oil)" not in txt
+    assert "1-2 tbsp of ghee" in txt and "1/8 tsp" in txt
+    assert "1/2 cup" not in r.questions_for_cook[0].question
+
+
+def test_clean_keeps_answered_amounts_when_refining():
+    r = _sloppy_recipe()
+    r.ingredients[-1].quantity, r.ingredients[-1].is_estimate = "200 g", False   # dadi answered: 200 gram mawa
+    out = kitchen.clean(r, TRANSCRIPT, "english", refine=True)
+    mawa = next(i for i in out.ingredients if "mawa" in i.name.lower())
+    assert mawa.quantity == "200 g" and not mawa.is_estimate
+
+
+def test_spoken_time():
+    assert kitchen.spoken_time("das pandrah minute") == "10-15 min"
+    assert kitchen.spoken_time("aadha ghanta lagega") == "30 min"
+    assert kitchen.spoken_time("chaar paanch daane kut ke") is None
+
+
+def _second_run() -> Recipe:
+    """qwen3:1.7b's second try (with the glossary): right order, but cues copied onto every step,
+    English names, exact amounts marked as estimates, an invented step and meta tips."""
+    I = Ingredient
+    cue = "Ghee separates at the edges (kinare chhodne)."
+    ings = [I(name="Carrots (red Delhi)", quantity="1 kg", is_estimate=True, estimate_note="Exact amount as per the transcript."),
+            I(name="Ghee (clarified butter)", quantity="2 tbsp", original_phrase="thoda sa", is_estimate=True),
+            I(name="Milk (full cream)", quantity="1 litre", is_estimate=True, estimate_note="Exact amount as per the transcript."),
+            I(name="Cheeni (sugar)", quantity="1 cup", original_phrase="ek katori", is_estimate=True),
+            I(name="Mawa (milk solids)", quantity="1/4 cup", original_phrase="thoda sa", is_estimate=True)]
+    st = [("Peel and grate carrots (gajar) using kaddukas.", "Haan beta dekh, pehle gajar achhe se dho ke chheel le, ek kilo gajar le."),
+          ("Add carrots (gajar) and roast them.", "Gajar daal de aur medium aanch pe bhoon, das pandrah minute, jab tak iska kaccha pan na chala jaaye aur rang thoda gehra ho jaaye, chamakne lage."),
+          ("Add milk (doodh) and mix it well.", "Jab tak doodh sukh na jaaye, aadha ghanta lagega, kabhi zyada bhi."),
+          ("Let the mixture rest for a few minutes.", None),
+          ("Add cashews (kaju) and almonds (badam) and roast them.", "Jab ghee kinare chhodne lage na, tab samajh le ban gaya. Upar se ek mutthi kaju badam kishmish."),
+          ("Add raisins (kishmish) and mix it well.", "Mawa ho toh thoda sa mawa bhi daal de, swaad aa jaata hai.")]
+    steps = [Step(number=i + 1, instruction=t, sensory_cue=cue, dadi_quote=q) for i, (t, q) in enumerate(st)]
+    return Recipe(title="Gajar ka Halwa", language_detected="Hinglish", servings="4", total_time="1 hr",
+                  winter_note="Warm.", ingredients=ings, steps=steps, confidence="medium",
+                  dadi_tips=["Use the exact amounts she mentioned for the ingredients.",
+                             "Use lal wali Delhi gajar, sardi mein hi milti hai, wahi meethi hoti hai."],
+                  questions_for_cook=[Question(question="Dadi, kya ghee ka quantity exact hai?", why="x")])
+
+
+def test_clean_second_run():
+    r = kitchen.clean(_second_run(), TRANSCRIPT, "hinglish")
+    names = [i.name for i in r.ingredients]
+    assert sum("arrot" in n or "Gajar" in n for n in names) == 1          # no duplicate carrots
+    assert sum("ilk" in n and "solids" not in n or "Doodh" in n for n in names) == 1
+    assert all(n.strip() and not n.startswith(" (") for n in names)
+    carrots = next(i for i in r.ingredients if "arrot" in i.name)
+    assert carrots.quantity == "1 kg" and not carrots.is_estimate and carrots.estimate_note is None
+    assert not any("rest" in s.instruction for s in r.steps)                # invented step dropped
+    cues = {s.dadi_quote[:12]: s.sensory_cue for s in r.steps}
+    assert "kinare" not in (cues["Haan beta de"] or "") and cues["Haan beta de"] is None
+    assert "raw smell" in cues["Gajar daal d"] and "darker" in cues["Gajar daal d"]
+    assert "dried up" in cues["Jab tak dood"]
+    assert "separates at the edges" in cues["Jab ghee kin"].lower()
+    assert "mawa" in r.steps[-1].instruction.lower()                        # forgotten mawa mentioned
+    assert r.dadi_tips == ["Use lal wali Delhi gajar, sardi mein hi milti hai, wahi meethi hoti hai."]
+    assert r.questions_for_cook and "exact hai" not in r.questions_for_cook[0].question
+
+
+# --- the checks are general, not tuned to gajar ka halwa -------------------------------------
+
+def _sample(name: str) -> str:
+    return (Path(__file__).parent.parent / "samples" / f"{name}_transcript.txt").read_text()
+
+
+def _recipe(ings, steps) -> Recipe:
+    return Recipe(title="x", language_detected="Hinglish", servings="2", total_time="10 min", winter_note="w",
+                  ingredients=[Ingredient(**i) for i in ings],
+                  steps=[Step(number=n + 1, **st) for n, st in enumerate(steps)], confidence="medium")
+
+
+def test_general_masala_chai():
+    t = _sample("masala_chai")
+    sloppy = _recipe(
+        [dict(name="Water", quantity="1 cup", is_estimate=True, original_phrase="cup"),
+         dict(name="Chammach", quantity="2", is_estimate=True),
+         dict(name="Sugar", quantity="to taste", is_estimate=True, original_phrase="swaad anusaar"),
+         dict(name="Tea leaves", quantity="1 tsp", is_estimate=True)],
+        [dict(instruction="Boil water.", heat="high", time_hint="5 min",
+              dadi_quote="Patile mein do cup paani daal, tez aanch pe ubaal aane de."),
+         dict(instruction="Add tea leaves and boil.", heat="medium", time_hint="5 min",
+              dadi_quote="Do chammach chai patti daal aur do minute ubalne de, jab tak rang gehra na ho jaaye.")])
+    r = kitchen.clean(sloppy, t, "english")
+    q = {i.name.split(" (")[0].lower(): i for i in r.ingredients}
+    assert q["water"].quantity.startswith("2 cups")                       # "do cup" is two cups
+    assert q["sugar"].quantity.startswith("2 tbsp")                       # "main toh do chammach"
+    assert not any("chammach" in n for n in q)
+    assert {"milk", "green cardamom", "ginger"} <= set(q)                 # foods she said, added back
+    assert r.steps[0].heat == "high" and r.steps[0].time_hint is None
+    assert r.steps[1].heat == "none" and r.steps[1].time_hint == "2 min"
+    assert "boil" in r.steps[0].sensory_cue and "darker" in r.steps[1].sensory_cue
+
+
+def test_general_til_laddoo_negation_and_time():
+    t = _sample("til_laddoo")
+    assert "tel" in kitchen.negated(t)                                    # "bina tel ke" = without oil
+    r = kitchen.clean(_recipe([dict(name="Til", quantity="500 g", is_estimate=False)],
+                              [dict(instruction="Roast til.", dadi_quote="Kadhai mein bina tel ke dheemi aanch pe til bhoon, paanch saat minute, jab tak halka sunehra na ho jaaye aur khushboo na aane lage."),
+                               dict(instruction="Make the jaggery syrup.", dadi_quote="Jab gud ki chaashni mein taar banne lage, tab til daal de aur ek mutthi moongphali bhi.")]),
+                      t, "english")
+    assert not any("oil" in i.name.lower() for i in r.ingredients)
+    assert r.steps[0].heat == "low" and r.steps[0].time_hint == "5-7 min"
+    assert "golden" in r.steps[0].sensory_cue and "fragrant" in r.steps[0].sensory_cue
+    assert "thread" in r.steps[1].sensory_cue
+    assert any("peanut" in i.name.lower() for i in r.ingredients)
+
+
+def test_general_sarson_ka_saag():
+    am = kitchen.ingredient_amounts(_sample("sarson_ka_saag"))
+    assert am["hari mirch"][0].quantity == "2" and am["hari mirch"][0].exact
+    assert am["makki ka aata"][0].quantity.startswith("2-3 tbsp")
+    assert am["adrak"][0].phrase == am["lehsun"][0].phrase == "thoda sa"  # "adrak lehsun thoda sa"
+    assert "makki ki roti" not in am
+    assert kitchen.spoken_time("Teen chaar seeti aane de") == "3-4 whistles (pressure cooker)"
+
+
+def test_general_english_cook():
+    am = kitchen.ingredient_amounts("Add two cups of milk and a pinch of salt.")
+    assert am["doodh"][0].quantity.startswith("2 cups") and am["namak"][0].quantity.startswith("1/8 tsp")
+
+
+def test_scale_counts():
+    assert measures.scale("3/4 cup", "~150 g", 2, 2) == ("1 1/2 cups", "~300 g")
+    assert measures.count_of("do teen bade chammach") == (2, 3)
+
+
+def test_repeated_steps_are_merged():
+    """qwen3:1.7b's third try repeated part of a step as its own step (same words, shorter)."""
+    q3 = "Gajar daal de aur medium aanch pe bhoon, das pandrah minute, jab tak iska kaccha pan na chala jaaye aur rang thoda gehra ho jaaye, chamakne lage."
+    q9 = "Jab ghee kinare chhodne lage na, tab samajh le ban gaya. Upar se ek mutthi kaju badam kishmish. Mawa ho toh thoda sa mawa bhi daal de, swaad aa jaata hai."
+    r = kitchen.clean(_recipe([], [
+        dict(instruction="Add carrots and roast.", dadi_quote=q3),
+        dict(instruction="Continue roasting until darker.", dadi_quote="Jab tak iska kaccha pan na chala jaaye aur rang thoda gehra ho jaaye, chamakne lage."),
+        dict(instruction="Add cashews (kaju) and almonds (badam).", dadi_quote=q9),
+        dict(instruction="Add mawa and let it dissolve.", dadi_quote="Mawa ho toh thoda sa mawa bhi daal de, swaad aa jaata hai.")]),
+        TRANSCRIPT, "english")
+    assert [s.dadi_quote for s in r.steps] == [q3, q9]
+    assert "mawa" in r.steps[-1].instruction.lower()
+
+
+def test_copied_example_values_are_replaced():
+    """A small model copied the format's examples: a chai called 'Dadi ka Gajar ka Halwa', '1 hr 15 min'."""
+    t = _sample("masala_chai")
+    r = _recipe([], [dict(instruction="Boil water.", dadi_quote="Patile mein do cup paani daal, tez aanch pe ubaal aane de."),
+                     dict(instruction="Add tea.", dadi_quote="Do chammach chai patti daal aur do minute ubalne de, jab tak rang gehra na ho jaaye.")])
+    r.title, r.servings, r.total_time = "Dadi ka Gajar ka Halwa", "4-5 people", "1 hr 15 min"
+    r.dadi_tips = ["Use a small pan for better control of heat.", "Use a glass for water, not an ingredient."]
+    out = kitchen.clean(r, t, "english")
+    assert out.title == "Chai" and "halwa" not in out.title.lower()
+    assert out.total_time == "about 10 min" and "estimate" in out.servings
+    assert out.dadi_tips == []
+    assert kitchen._title_ok("Gajar ka Halwa", TRANSCRIPT)
+    assert kitchen.clean(_sloppy_recipe(), TRANSCRIPT, "english").title in ("Gajar ka Halwa",)
+    hindi = kitchen.clean(r, t, "hindi")
+    assert "उबाल" in hindi.steps[0].sensory_cue
+
+
+def test_step_amount_from_ingredient_list():
+    t = _sample("masala_chai")
+    r = _recipe([dict(name="Elaichi", quantity="2 tsp", is_estimate=True, original_phrase="do teen")],
+                [dict(instruction="Add 2 tsp of green cardamom and 1 tsp of sugar to the pan.",
+                      dadi_quote="Phir ek cup doodh daal.")])
+    out = kitchen.clean(r, t, "english")
+    assert "2-3 pieces of green cardamom" in out.steps[0].instruction
+    assert "2 tbsp of sugar" in out.steps[0].instruction
+
+
+def test_andaaz_decoder():
+    spans = kitchen.decode(TRANSCRIPT)
+    said = {TRANSCRIPT[s.start:s.end].lower(): s for s in spans}
+    assert said["ek katori"].kind == "amount" and "sugar" in said["ek katori"].label
+    assert said["das pandrah minute"].label == "10-15 min"
+    assert said["ek mutthi"].label == "1/4 cup of kaju (cashews), badam (almonds), kishmish (raisins)"
+    assert any(s.kind == "cue" for s in spans)
+    html = render.decoder_html(TRANSCRIPT)
+    assert "<mark" in html and "📏" in html
+
+
+def test_invented_foods_dropped_and_her_actions_kept():
+    t = _sample("masala_chai")
+    r = _recipe([], [dict(instruction="Add a little salt and cook until the milk reaches the desired consistency.",
+                          dadi_quote="Ab dheemi aanch kar de aur ek do ubaal aane de, jab tak chai upar tak na aa jaaye."),
+                     dict(instruction="Add a little ghee and cook until the mixture becomes fragrant.",
+                          dadi_quote="Chhaan ke garam garam pila de, sardi mein isse achha kuch nahi."),
+                     dict(instruction="Cook until the oil separates.", dadi_quote="Phir ek cup doodh daal.")])
+    out = kitchen.clean(r, t, "english")
+    by = {st.dadi_quote[:6]: st.instruction for st in out.steps}
+    assert "salt" not in by["Ab dhe"].lower()
+    assert by["Chhaan"] == "Strain it and serve hot."
+    assert "oil separates" in by["Phir e"]                      # not an "add", so kept
+    assert 'class="dcue"' in render.decoder_html(t)
+
+
+def test_decode_audio_works_with_new_pyav():
+    """PyAV 15+ broke faster-whisper's own decoder ('metadata_errors'); we decode ourselves."""
+    pytest.importorskip("av")
+    import io
+    import wave
+
+    import numpy as np
+    from andaaz import local_stt
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000)
+        w.writeframes((np.sin(np.arange(48000) / 10) * 8000).astype("<i2").repeat(2).tobytes())
+    audio = local_stt.decode_audio(buf.getvalue())
+    assert audio.dtype == np.float32 and abs(len(audio) - 16000) < 400   # 1 s at 16 kHz, mono
+    with pytest.raises(Exception):
+        local_stt.decode_audio(b"not audio")
+
+
+def test_whisper_cpu_default_and_gpu_fallback(monkeypatch):
+    from andaaz import local_stt
+
+    class Seg:
+        def __init__(self, t): self.text = t
+
+    class Info:
+        language = "hi"
+
+    used = []
+
+    class Broken:  # what a GPU without CUDA 12 does: fails while reading the segments
+        def transcribe(self, audio, **kw):
+            def gen():
+                raise RuntimeError("Library cublas64_12.dll is not found or cannot be loaded")
+                yield
+            return gen(), Info()
+
+    class Ok:
+        def transcribe(self, audio, **kw):
+            return iter([Seg("thoda sa ghee")]), Info()
+
+    def fake_model(size, device="cpu"):
+        used.append(device)
+        return Broken() if device == "cuda" else Ok()
+
+    monkeypatch.setattr(local_stt, "_model", fake_model)
+    monkeypatch.setattr(local_stt, "decode_audio", lambda b: b)
+    monkeypatch.delenv("ANDAAZ_WHISPER_DEVICE", raising=False)
+    assert local_stt.transcribe_local(b"x", "a.wav")["text"] == "thoda sa ghee" and used == ["cpu"]
+    used.clear()
+    monkeypatch.setenv("ANDAAZ_WHISPER_DEVICE", "cuda")
+    assert local_stt.transcribe_local(b"x", "a.wav")["text"] == "thoda sa ghee" and used == ["cuda", "cpu"]
+
+
+def test_devanagari_whisper_output_is_romanised_and_grounded():
+    from andaaz.translit import has_devanagari, to_roman
+    hi = "थोड़ा सा घी गरम करो, फिर एक कटोरी सूजी डालो, सुनहरा होने तक भूनो। चुटकी भर इलायची, दस पंद्रह मिनट।"
+    roman = to_roman(hi)
+    assert has_devanagari(hi) and not has_devanagari(roman)
+    assert roman.startswith("thoda sa ghi garam karo") and "ek katori suji" in roman and "sunahra" in roman
+    am = kitchen.ingredient_amounts(roman)
+    assert am["ghi"][0].phrase == "thoda sa" and am["suji"][0].phrase == "ek katori"
+    assert am["ilaychi"][0].quantity.startswith("1/8 tsp")
+    assert kitchen.spoken_time(roman) == "10-15 min"
+    assert any(s.kind == "cue" and "golden" in s.label for s in kitchen.decode(roman))
+
+
+WHISPER_SUJI = ("kadhai mein, thoda sa, ghee karam karu, feir ek katori, suji daalo aur dhimi aajpe bhoon ho, 10 min. "
+                "jab tak sunahara na hozaay aur khusbu na na laghe. ab doo katori, paani aur aadhe katori, cheeni daalo, "
+                "chelate raho jab tak gadha na hozaay, upa sa, chutki bhar, elaichi aur ek mutthi, kaju daalo.")
+
+
+def test_real_whisper_output_with_commas_and_misspellings():
+    """A real voice note through Whisper: commas inside amounts ('ek katori, suji') and spellings like
+    'doo', 'aadhe', 'dhimi', 'sunahara', 'khusbu'."""
+    am = {k: v[0] for k, v in kitchen.ingredient_amounts(WHISPER_SUJI).items()}
+    assert am["ghee"].phrase == "thoda sa" and am["suji"].phrase == "ek katori"
+    assert am["paani"].quantity.startswith("1 1/2 cups") and am["cheeni"].phrase == "aadhe katori"
+    assert am["elaichi"].phrase == "chutki bhar" and am["kaju"].phrase == "ek mutthi"
+    r = _recipe([dict(name="ghee", quantity="3/4 cup", is_estimate=True, original_phrase="ek katori"),
+                 dict(name="Semolina (suji)", quantity="3/4 cup", is_estimate=True),
+                 dict(name="Green cardamom (elaichi)", quantity="1/4 cup", is_estimate=True, original_phrase="ek mutthi")],
+                [dict(instruction="Add suji.", dadi_quote="suji daalo aur dhimi aajpe bhoon ho"),
+                 dict(instruction="Add 3/4 cup of water.", dadi_quote="paani aur aadhe katori, cheeni daalo")])
+    r.title = "Kadhai Makhani"
+    out = kitchen.clean(r, WHISPER_SUJI, "english")
+    assert out.title == "Dadi's Suji recipe"
+    names = [i.name for i in out.ingredients]
+    assert names[0] == "Ghee" and "Semolina" in names[1] and "(semolina)" not in names[1]
+    assert names[-1].startswith("Water") or "Water" in names                      # her amount, so listed
+    assert out.steps[0].heat == "low" and "golden" in out.steps[0].sensory_cue and "fragrant" in out.steps[0].sensory_cue
+    assert "1 1/2 cups of water" in out.steps[1].instruction
+
+
+def test_decoder_reads_her_words():
+    w = ("Kadhai mein thoda sa ghee garam karo, phir ek katori suji daalo aur dheemi aanch pe bhoono, das minute, "
+         "jab tak sunehra na ho jaaye. Ab do katori paani daalo, chlaate rao jab tak garah na ho jaaye.")
+    said = {w[s.start:s.end].lower(): s for s in kitchen.decode(w)}
+    assert said["thoda sa"].label == "1-2 tbsp of ghee"
+    assert said["ek katori"].label == "3/4 cup of suji (semolina)"
+    assert said["dheemi aanch"].kind == "heat" and said["dheemi aanch"].label == "low flame"
+    assert said["garah"].label == "it thickens"

@@ -1,0 +1,184 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Andaaz Se - one-click deploy. EC2 runs the Streamlit app with an IAM role (no keys),
+  CloudFront gives it an HTTPS link (needed for the microphone), S3 stores voice notes for 7 days.
+
+Parameters:
+  RepoUrl:
+    Type: String
+    Description: Public GitHub repo to deploy, e.g. https://github.com/you/andaaz-se.git
+  Branch:
+    Type: String
+    Default: main
+  InstanceType:
+    Type: String
+    Default: t3.small
+    AllowedValues: [t3.micro, t3.small, t3.medium]
+    Description: t3.small (2 GB) is comfortable. t3.micro is free-tier eligible but tight.
+  ModelIds:
+    Type: String
+    Default: global.anthropic.claude-sonnet-4-6,us.amazon.nova-pro-v1:0
+    Description: Bedrock models to try, in order
+  CloudFrontPrefixList:
+    Type: String
+    Default: pl-3b927c52
+    Description: >-
+      Managed prefix list com.amazonaws.global.cloudfront.origin-facing for this region
+      (pl-3b927c52 is us-east-1). Only CloudFront can reach the server.
+  LatestAmi:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+
+Resources:
+  AudioBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: family-voice-notes-are-private
+            Status: Enabled
+            ExpirationInDays: 7
+
+  AppRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: andaaz-se-app
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:PutObject, s3:GetObject]
+                Resource: !Sub "${AudioBucket.Arn}/*"
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt AudioBucket.Arn
+              - Effect: Allow
+                Action: [transcribe:StartTranscriptionJob, transcribe:GetTranscriptionJob]
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource: "*"
+              - Effect: Allow
+                Action: [aws-marketplace:ViewSubscriptions, aws-marketplace:Subscribe]
+                Resource: "*"
+              - Effect: Allow
+                Action: polly:SynthesizeSpeech
+                Resource: "*"
+
+  AppInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref AppRole]
+
+  AppSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Andaaz Se - only CloudFront may reach the app port
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 8501
+          ToPort: 8501
+          SourcePrefixListId: !Ref CloudFrontPrefixList
+
+  AppInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAmi
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref AppInstanceProfile
+      SecurityGroupIds: [!GetAtt AppSecurityGroup.GroupId]
+      MetadataOptions:
+        HttpTokens: required
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeSize: 16, VolumeType: gp3, Encrypted: true }
+      Tags:
+        - { Key: Name, Value: andaaz-se }
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          exec > /var/log/andaaz-setup.log 2>&1
+          set -eux
+          # a little swap so pip never runs out of memory on small instances
+          fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+          echo '/swapfile swap swap defaults 0 0' >> /etc/fstab
+          dnf install -y git python3.12 python3.12-pip || dnf install -y git python3.11 python3.11-pip
+          PY=$(command -v python3.12 || command -v python3.11)
+          git clone --depth 1 --branch ${Branch} ${RepoUrl} /opt/andaaz
+          cd /opt/andaaz
+          $PY -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt
+          cat > .env <<EOF
+          AWS_REGION=${AWS::Region}
+          ANDAAZ_BUCKET=${AudioBucket}
+          ANDAAZ_MODEL_IDS=${ModelIds}
+          EOF
+          cat > /etc/systemd/system/andaaz.service <<EOF
+          [Unit]
+          Description=Andaaz Se
+          After=network-online.target
+          [Service]
+          WorkingDirectory=/opt/andaaz
+          ExecStart=/opt/andaaz/.venv/bin/streamlit run app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true --server.enableCORS false --server.enableXsrfProtection false
+          Restart=always
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+          systemctl daemon-reload
+          systemctl enable --now andaaz
+
+  AppDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: Andaaz Se
+        HttpVersion: http2
+        PriceClass: PriceClass_All
+        Origins:
+          - Id: andaaz-ec2
+            DomainName: !GetAtt AppInstance.PublicDnsName
+            CustomOriginConfig:
+              HTTPPort: 8501
+              OriginProtocolPolicy: http-only
+              OriginReadTimeout: 60
+        DefaultCacheBehavior:
+          TargetOriginId: andaaz-ec2
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+          CachedMethods: [GET, HEAD]
+          Compress: true
+          # Managed policies: CachingDisabled + AllViewer (Streamlit is live, uses websockets)
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3
+
+Outputs:
+  AppUrl:
+    Description: Your live HTTPS link. Give it ~10 minutes after the stack finishes for setup to complete.
+    Value: !Sub "https://${AppDistribution.DomainName}"
+  BucketName:
+    Value: !Ref AudioBucket
+  InstanceId:
+    Description: Use with Session Manager / the update command in docs/DEPLOY.md
+    Value: !Ref AppInstance
