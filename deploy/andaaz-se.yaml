@@ -17,7 +17,7 @@ Parameters:
     Description: t3.small (2 GB) is comfortable. t3.micro is free-tier eligible but tight.
   ModelIds:
     Type: String
-    Default: global.anthropic.claude-sonnet-4-6,us.amazon.nova-pro-v1:0
+    Default: global.anthropic.claude-sonnet-4-6,global.amazon.nova-2-lite-v1:0
     Description: Bedrock models to try, in order
   CloudFrontPrefixList:
     Type: String

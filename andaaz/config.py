@@ -30,7 +30,7 @@ class Settings:
     model_ids: list[str] = field(default_factory=lambda: [
         m.strip() for m in os.getenv(
             "ANDAAZ_MODEL_IDS",
-            "global.anthropic.claude-sonnet-4-6,us.amazon.nova-pro-v1:0",
+            "global.anthropic.claude-sonnet-4-6,global.amazon.nova-2-lite-v1:0",
         ).split(",") if m.strip()
     ])
     # "aws": Amazon Transcribe + Bedrock + Polly.  "local": no AWS account needed —

@@ -749,8 +749,15 @@ CUES_HI = {
 }
 
 
-def clean(recipe: Recipe, transcript: str, output_language: str = "english", refine: bool = False) -> Recipe:
-    """Fix the usual small-model slips. Never invents content; only corrects, grounds and trims."""
+def clean(recipe: Recipe, transcript: str, output_language: str = "english", refine: bool = False,
+          strict: bool = True) -> Recipe:
+    """Check a recipe against her actual words. Never invents content; only corrects, grounds and trims.
+
+    strict=True (small laptop models): also fix step order, heat, time and cues.
+    strict=False (big Bedrock models): only the parts that must always hold, whichever model wrote it:
+    amounts come from the kitchen table, utensils aren't ingredients, no foods she didn't say,
+    the title names her dish, and her own heat, time and cue words win.
+    """
     r = recipe.model_copy(deep=True)
     amounts = ingredient_amounts(transcript)
     mentioned = [k for k in keys_in(transcript, FOODS) if k not in negated(transcript)]
@@ -828,7 +835,7 @@ def clean(recipe: Recipe, transcript: str, output_language: str = "english", ref
     for i, p in enumerate(pos):
         last = p if p is not None else last
         order.append((last, i))
-    steps = [r.steps[i] for _, i in sorted(order)]
+    steps = [r.steps[i] for _, i in sorted(order)] if strict else list(r.steps)
     prev_quote = None
     for n, s in enumerate(steps, 1):
         s.number = n
@@ -836,7 +843,7 @@ def clean(recipe: Recipe, transcript: str, output_language: str = "english", ref
         if s.sensory_cue:
             s.sensory_cue = _fix_words(s.sensory_cue)
         said = f"{s.dadi_quote or ''}"
-        if s.heat not in ("none", "off") and not HEAT_WORDS.search(said):
+        if strict and s.heat not in ("none", "off") and not HEAT_WORDS.search(said):
             s.heat = "none"
         elif HEAT_WORDS.search(said):  # she said it: her word wins over the model's
             low = said.lower()
@@ -847,7 +854,7 @@ def clean(recipe: Recipe, transcript: str, output_language: str = "english", ref
                 s.heat = said_heat
         if spoken := spoken_time(said):
             s.time_hint = spoken
-        elif s.time_hint and not TIME_WORDS.search(said):
+        elif strict and s.time_hint and not TIME_WORDS.search(said):
             s.time_hint = None
         if s.sensory_cue and any(g in s.sensory_cue.lower() for g in GENERIC_CUES):
             s.sensory_cue = None
@@ -860,19 +867,22 @@ def clean(recipe: Recipe, transcript: str, output_language: str = "english", ref
     steps = [s for i, s in enumerate(steps)
              if not norm[i] or not any(j != i and norm[i] in norm[j] and (len(norm[j]) > len(norm[i]) or j < i)
                                        for j in range(len(steps)) if norm[j])]
-    steps = [s for s in steps if s.dadi_quote or keys_in(s.instruction, FOODS) or food_keys(s.instruction)
-             or re.search(r"serve|garnish|khaa", s.instruction, re.I)]  # "let it rest": she never said that
+    if strict:
+        steps = [s for s in steps if s.dadi_quote or keys_in(s.instruction, FOODS) or food_keys(s.instruction)
+                 or re.search(r"serve|garnish|khaa", s.instruction, re.I)]  # "let it rest": she never said that
     for n, s in enumerate(steps, 1):
         s.number = n
     said = set(mentioned)
     for s in steps:
         s.instruction = _drop_invented(s.instruction, said)
         _add_actions(s)
-    _ground_cues(steps, output_language)
+    if strict:
+        _ground_cues(steps, output_language)
     _attach_orphans(steps, transcript, output_language)
     _mention_forgotten(steps)
     r.steps = steps
-    r.dadi_tips = [t for t in r.dadi_tips if _grounded_tip(t, transcript)]
+    if strict:
+        r.dadi_tips = [t for t in r.dadi_tips if _grounded_tip(t, transcript)]
     if not _title_ok(r.title, transcript):
         dish = dish_in(transcript)
         main = main_food(transcript)

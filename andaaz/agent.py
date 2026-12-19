@@ -160,7 +160,11 @@ def _run(prompt: str, transcript: str = "", output_language: str = "english",
             agent = Agent(model=model, system_prompt=SYSTEM_PROMPT, tools=[estimate_quantity],
                           callback_handler=None)
             result = agent(prompt, structured_output_model=Recipe)
-            return result.structured_output, model_id
+            recipe = result.structured_output
+            # Same promise in both modes: the numbers come from the kitchen table, not the model.
+            if transcript and recipe is not None:
+                recipe = kitchen.clean(recipe, transcript, output_language, refine=refine, strict=False)
+            return recipe, model_id
         except Exception as err:  # noqa: BLE001 - we want to fall back on model access errors
             if _is_access_problem(err):
                 log.warning("Model %s not available (%s); trying next.", model_id, err)

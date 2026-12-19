@@ -570,3 +570,26 @@ def test_decoder_reads_her_words():
     assert said["ek katori"].label == "3/4 cup of suji (semolina)"
     assert said["dheemi aanch"].kind == "heat" and said["dheemi aanch"].label == "low flame"
     assert said["garah"].label == "it thickens"
+
+
+def test_bedrock_result_is_checked_too(monkeypatch):
+    """AWS mode: the big model's recipe also gets amounts from the kitchen table (lighter check)."""
+    from andaaz import agent
+    monkeypatch.setattr(agent.settings, "mode", "aws")
+    monkeypatch.setattr(agent.settings, "mock", False, raising=False)
+    sloppy = _sloppy_recipe()
+
+    class Result:
+        structured_output = sloppy
+
+    class FakeAgent:
+        def __init__(self, *a, **k): ...
+        def __call__(self, *a, **k): return Result()
+
+    monkeypatch.setattr(agent, "BedrockModel", lambda **k: object())
+    monkeypatch.setattr(agent, "Agent", FakeAgent)
+    got, model_id = agent.make_recipe(TRANSCRIPT)
+    sugar = next(i for i in got.ingredients if "sugar" in i.name.lower() or "cheeni" in i.name.lower())
+    assert sugar.quantity.startswith("3/4 cup") and sugar.original_phrase == "ek katori"
+    assert not any("chamach" in i.name.lower() for i in got.ingredients)
+    assert [s.dadi_quote for s in got.steps][0] == sloppy.steps[0].dadi_quote   # big model's order kept

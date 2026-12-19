@@ -72,7 +72,7 @@ Amazon Transcribe reads the audio from here and writes the transcript back here.
 
 ## 5. Turn on the AI model in Amazon Bedrock (do this early!)
 
-The app tries **Claude Sonnet 4.6** first (best with Hinglish), and falls back to **Amazon Nova Pro**
+The app tries **Claude Sonnet 4.6** first (best with Hinglish), and falls back to **Amazon Nova 2 Lite**
 automatically, which needs no form at all.
 
 1. Console → search **Amazon Bedrock** → make sure region is N. Virginia.
@@ -83,7 +83,7 @@ automatically, which needs no form at all.
    - Use case: *"Student hackathon project: turning recorded Hindi cooking instructions into written recipes."*
 4. Send "hello" in the playground. If it answers, you're done. If you get *Access denied*, wait a few
    minutes (sometimes it's pending and AWS emails you when ready). Meanwhile the app will use Nova.
-5. Also open **Amazon Nova Pro** in the playground once and send "hello", so it's enabled too.
+5. Also open **Amazon Nova 2 Lite** in the playground once and send "hello", so it's enabled too.
 
 ## 6. Run the app
 
