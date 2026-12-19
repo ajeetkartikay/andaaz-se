@@ -77,10 +77,11 @@ PHRASES: list[tuple[str, str]] = [
     (r"bada chammach|bada chamach|bade chammach|bade chamach|badi chammach|serving spoon", "bigspoon"),
     (r"tukda|tukde|gaanth|piece", "piece"),
     (r"chhota chammach|chota chammach|chhoti chammach|chai (?:wala |ka )?chammach|teaspoon|tsp", "tsp"),
+    (r"chh?ot[ia] chamm?a?ch|chh?ote chamm?a?ch|teaspoon|\btsp\b|small spoon", "tsp"),
     (r"chammach|chamach|chamcha|spoon|tbsp|tablespoon", "spoon"),
     (r"bahut (?:saara|sara|zyada|jyada)|bharpoor|bharpur|lots|plenty|khoob", "lots"),
     (r"thoda (?:zyada|jyada)|thoda adhik|a bit more", "bit_more"),
-    (r"thoda(?: sa| si)?|thodi(?: si)?|thora(?: sa)?|zara sa|jara sa|little|a bit|\bkam\b", "little"),
+    (r"thoda(?: sa| si)?|thodi(?: si)?|thora(?: sa)?|toora|zara sa|jara sa|little|a bit", "little"),
     (r"swaad anusaar|swad anusar|swaad ke hisaab|taste ke hisaab|to taste|as per taste|andaaz se|andaz se|andaje se|jitna chahiye|jitna lage", "to_taste"),
     (r"do[- ]teen|2[- ]3|two[- ]three|ek do|1[- ]2", "few"),
 ]
@@ -128,6 +129,7 @@ TABLE: dict[tuple[str, str], tuple[str, str, str, str]] = {
     ("tsp", "other"): ("1 tsp", "~5 ml", "high", "One small (chai) spoon."),
     ("spoon", "spice"): ("1 tsp", "~2-3 g", "low", "'Chammach' with spices usually means a small spoon."),
     ("spoon", "other"): ("1 tbsp", "~15 ml", "medium", "A regular eating spoon is roughly 1 tbsp."),
+    ("tsp", "other"): ("1 tsp", "~5 g", "high", "A chhoti chammach is a teaspoon."),
     ("lots", "fat"): ("1/2 cup", "~100 g", "low", "Halwa-style 'bharpoor ghee'. Reduce if you like it lighter."),
     ("lots", "nuts"): ("1/2 cup", "~60 g", "low", "Generous garnish."),
     ("lots", "sweetener"): ("3/4 cup", "~150 g", "low", "Very sweet; taste first."),
@@ -172,6 +174,7 @@ def estimate(phrase: str, ingredient: str) -> Estimate:
 
 # --- "do cup", "aadha katori", "do teen chammach": how many of the measure -----------------
 
+QUARTER = re.compile(r"chauthai|chothai|chawth|chautha|chauthaai|\bpaav\b|\bpav\b|quarter", re.I)
 COUNT_WORDS = {"ek": 1, "do": 2, "doo": 2, "teen": 3, "tin": 3, "aadhe": 0.5, "adhe": 0.5, "adhi": 0.5, "char": 4, "chaar": 4, "paanch": 5, "chhe": 6, "aadha": 0.5,
                "aadhi": 0.5, "adha": 0.5, "dedh": 1.5, "dhai": 2.5, "half": 0.5, "one": 1, "two": 2, "three": 3}
 _COUNT_RE = re.compile(r"^\s*((?:\d+(?:\.\d+)?|" + "|".join(COUNT_WORDS) + r")(?:\s*(?:-|se)?\s*(?:\d+|"
@@ -179,7 +182,9 @@ _COUNT_RE = re.compile(r"^\s*((?:\d+(?:\.\d+)?|" + "|".join(COUNT_WORDS) + r")(?
 
 
 def count_of(phrase: str) -> tuple[float, float] | None:
-    """'do cup' -> (2, 2), 'do teen chammach' -> (2, 3), 'cup' -> None."""
+    """'do cup' -> (2, 2), 'do teen chammach' -> (2, 3), 'ek chauthai cup' -> (0.25, 0.25), 'cup' -> None."""
+    if QUARTER.search(phrase):
+        return (0.25, 0.25)
     m = _COUNT_RE.match(phrase.lower())
     if not m:
         return None

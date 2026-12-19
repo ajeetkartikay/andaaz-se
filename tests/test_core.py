@@ -632,3 +632,43 @@ def test_cookbook_dynamodb(monkeypatch):
         assert cookbook.get(a).recipe.ingredients and cookbook.get(b).transcript == "chai"
         assert {e.id for e in cookbook.recent()} == {a, b}
         assert cookbook.get(a).recipe.model_dump() == _sloppy_recipe().model_dump()
+
+
+GULAB_JAMUN = (Path(__file__).parent / "data" / "gulab_jamun_whisper.txt")
+
+
+def test_long_real_voice_note_gulab_jamun():
+    """An 8-minute voice note through Whisper: amounts repeated in passing, comparisons ('chini se thoda kam'),
+    quarter cups ('1 chawth hai cup'), teaspoons ('chhoti chammach'), and spellings like 'minuth', 'dhimi aaj'."""
+    t = GULAB_JAMUN.read_text(encoding="utf-8")
+    am = kitchen.ingredient_amounts(t)
+    assert am["khoya"][0].quantity == "250 g" and am["khoya"][0].exact
+    assert len(am["chini"]) <= 2 and am["chini"][0].quantity.startswith("3 cups")
+    assert not any(a.phrase == "kam" for a in am["chini"])
+    assert [a.quantity.split(" (")[0] for a in am["maida"]] == ["2 tbsp", "1/4 cup"]
+    assert am["baking powder"][0].quantity.startswith("1 tsp")
+    assert kitchen.spoken_time(t) == "10-12 min"
+    assert any(s.kind == "heat" and s.label == "low flame" for s in kitchen.decode(t))
+
+
+def test_whisper_hallucinations_dropped(monkeypatch):
+    from andaaz import local_stt
+
+    class Seg:
+        def __init__(self, t, nsp=0.0, lp=-0.3, cr=1.2, end=0):
+            self.text, self.no_speech_prob, self.avg_logprob, self.compression_ratio, self.end = t, nsp, lp, cr, end
+
+    class Info:
+        language = "hi"
+
+    class W:
+        def transcribe(self, audio, **kw):
+            assert kw["condition_on_previous_text"] is False
+            return iter([Seg("ek katori suji daalo"), Seg("ek katori suji daalo"),
+                         Seg("Please subscribe and like and share"), Seg("haan haan haan haan", cr=3.1),
+                         Seg("hmm", nsp=0.9, lp=-1.5), Seg("थोड़ा सा घी डालो")]), Info()
+
+    monkeypatch.setattr(local_stt, "_model", lambda size, device="cpu": W())
+    monkeypatch.setattr(local_stt, "decode_audio", lambda b: b)
+    out = local_stt.transcribe_local(b"x", "a.mp3")["text"]
+    assert out == "ek katori suji daalo thoda sa ghi dalo"

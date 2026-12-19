@@ -57,11 +57,47 @@ def _device() -> str:
     return os.getenv("ANDAAZ_WHISPER_DEVICE", "cpu").strip().lower() or "cpu"
 
 
-def _run(model, audio, language: str):
+# What Whisper "hears" in background music or silence: YouTube outros and the like. Never a recipe.
+_HALLUCINATION = re.compile(
+    r"subscribe|like,? (?:and|&) share|thanks? (?:you )?for watching|bell icon|press the bell|"
+    r"channel ko|video (?:ko )?like|comment (?:karke|karo|below)|see you in the next|music\]|\[music|♪", re.I)
+
+
+def _keep(seg, previous: str) -> bool:
+    """Drop the segments Whisper makes up: on silence or music, in repetition loops, or YouTube outros."""
+    text = seg.text.strip()
+    if not text or text == previous:
+        return False
+    if _HALLUCINATION.search(text):
+        return False
+    if getattr(seg, "compression_ratio", 0) > 2.4:          # "haan haan haan haan..." loops
+        return False
+    if getattr(seg, "no_speech_prob", 0) > 0.6 and getattr(seg, "avg_logprob", 0) < -1.0:
+        return False
+    return True
+
+
+def _clock(sec: float) -> str:
+    return f"{int(sec) // 60}:{int(sec) % 60:02d}"
+
+
+def _run(model, audio, language: str, on_status=lambda msg: None):
+    duration = len(audio) / 16000 if hasattr(audio, "__len__") else 0
+    # long voice notes: a faster search, so an 8-minute note doesn't take 8 minutes
+    beam = 5 if duration < 180 else 1
     segments, info = model.transcribe(audio, language=WHISPER_LANG.get(language), task="transcribe",
-                                      initial_prompt=KITCHEN_PROMPT, vad_filter=True, beam_size=5)
+                                      initial_prompt=KITCHEN_PROMPT, vad_filter=True, beam_size=beam,
+                                      condition_on_previous_text=False)
     # segments is lazy: the real work (and any GPU error) happens while we read it, so read it here
-    return " ".join(s.text.strip() for s in segments).strip(), info
+    kept: list[str] = []
+    last_report = 0.0
+    for seg in segments:
+        if _keep(seg, kept[-1] if kept else ""):
+            kept.append(seg.text.strip())
+        if duration and getattr(seg, "end", 0) - last_report >= 60:
+            last_report = seg.end
+            on_status(f"Listening... {_clock(seg.end)} of {_clock(duration)}")
+    return " ".join(kept).strip(), info
 
 
 def transcribe_local(audio_bytes: bytes, filename: str, language: str = "auto",
@@ -77,17 +113,19 @@ def transcribe_local(audio_bytes: bytes, filename: str, language: str = "auto",
     try:
         model = _model(settings.whisper_model, device)
         on_status("Listening on your laptop...")
-        text, info = _run(model, audio, language)
+        if hasattr(audio, "__len__") and len(audio) > 16000 * 180:
+            on_status(f"This is a long voice note ({_clock(len(audio) / 16000)}). Listening takes a few minutes...")
+        text, info = _run(model, audio, language, on_status)
     except Exception as err:  # noqa: BLE001
         if device == "cpu" or not re.search(r"cuda|cublas|cudnn|gpu|\.dll", str(err), re.I):
             raise
         on_status("The GPU isn't set up for Whisper, so listening on the CPU instead...")
-        text, info = _run(_model(settings.whisper_model, "cpu"), audio, language)
+        text, info = _run(_model(settings.whisper_model, "cpu"), audio, language, on_status)
     if not text:
         raise RuntimeError("We couldn't hear any words in this recording. Try again closer to the speaker, "
                            "with less background noise.")
     lang_note = f"{info.language} (Whisper, on this laptop)"
     from .translit import has_devanagari, to_roman
-    if has_devanagari(text):  # the kitchen table and the family read Roman Hinglish
+    if has_devanagari(text, share=0.02):  # the kitchen table and the family read Roman Hinglish
         text, lang_note = to_roman(text), lang_note + ", written in Roman letters"
     return {"text": text, "language": lang_note, "job": "local"}

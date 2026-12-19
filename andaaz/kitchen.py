@@ -39,7 +39,8 @@ FOODS: dict[str, str] = {
     "dhaniya": "coriander", "til": "sesame seeds", "gond": "edible gum", "atta": "whole wheat flour",
     "aata": "whole wheat flour", "maida": "refined flour", "besan": "gram flour", "sooji": "semolina",
     "suji": "semolina", "makki": "maize flour", "chai patti": "tea leaves", "paani": "water", "pani": "water",
-    "tel": "oil", "sarson ka tel": "mustard oil", "adarak": "ginger", "ilaychi": "green cardamom",
+    "tel": "oil", "sarson ka tel": "mustard oil", "baking powder": "baking powder", "baking soda": "baking soda",
+    "meetha soda": "baking soda", "gulab jal": "rose water", "rooh afza": "rose syrup", "custard": "custard powder", "adarak": "ginger", "ilaychi": "green cardamom",
     "elaychi": "green cardamom", "dhaniya": "coriander", "lahsun": "garlic", "pyaz": "onion", "suji": "semolina", "moongphali": "peanuts", "nariyal": "coconut",
     "bathua": "bathua greens", "hari mirch": "green chillies", "tulsi": "holy basil (tulsi)", "pudina": "mint",
     "kadi patta": "curry leaves", "makki ka aata": "maize flour", "makki ki roti": "makki ki roti (to serve)", "imli": "tamarind", "rai": "mustard seeds",
@@ -89,7 +90,7 @@ COOKING_WORDS: dict[str, str] = {
 _NUM = r"(?:\d+(?:\.\d+)?|ek|do|doo|teen|tin|char|chaar|paanch|aadha|adha|dedh|dhai|half|one|two|three)"
 EXACT_RE = re.compile(rf"\b{_NUM}\s*(?:kilo|kg|kilogram|litre|liter|ltr|gram|grams|gm|ml|g)\b", re.I)
 
-HEAT_WORDS = re.compile(r"\baa?n?ch\b|\baanch|\baach|flame|\bgas\b|dh[ie]e?m|\btez\b|\bslow\b|\bhigh\b|\blow\b|\bmedium\b", re.I)
+HEAT_WORDS = re.compile(r"\baa?n?ch\b|dh[ie]e?m[ie]? aaj|\baanch|\baach|flame|\bgas\b|dh[ie]e?m|\btez\b|\bslow\b|\bhigh\b|\blow\b|\bmedium\b", re.I)
 TIME_WORDS = re.compile(r"minute|minat|\bmin\b|ghant|second|\bder\b|\bhour|\bhr\b|\d", re.I)
 GENERIC_CUES = ("well combined", "well mixed", "flavor should be balanced", "flavour should be balanced",
                 "aroma should be pleasant", "mixture should be smooth")
@@ -130,6 +131,7 @@ class Amount:
     quantity: str             # e.g. "3/4 cup (~150 g)"
     note: str
     exact: bool
+    strong: bool = True   # said right next to the food ("thoda sa ghee"), not a few words away
 
 
 _WORD_NUM = {"ek": "1", "do": "2", "doo": "2", "tin": "3", "teen": "3", "char": "4", "chaar": "4", "paanch": "5", "aadha": "1/2",
@@ -184,8 +186,9 @@ _FILLER_WORDS = {"ka", "ki", "ke", "sa", "si", "se", "bhar", "of", "the", "a", "
                  "lal", "hari", "safed", "kata", "kati", "kata hua", "pisi", "pisa", "hui", "hua", "baarik", "mota",
                  "sukha", "sukhe", "chopped", "grated", "ground", "wala", "wali", "wale", "sabut", "pure", "khaas"}
 _COUNT_PREFIX = re.compile(r"(?:\b(?:ek|do|doo|teen|tin|chaar|char|paanch|aadhi|aadha|aadhe|adha|adhi|adhe|dedh|dhai|"
-                           r"one|two|three|half|a|\d+(?:\.\d+)?)\s+(?:se\s+)?(?:(?:chhota|chhoti|chhote|bada|badi|"
-                           r"choti|chota)\s+)?)+$", re.I)
+                           r"one|two|three|half|a|chauthai|chothai|chawth|chautha|paav|pav|quarter|\d+(?:\.\d+)?)"
+                           r"\s+(?:se\s+|hai\s+|ka\s+|of\s+)?(?:(?:chhota|chhoti|chhote|bada|badi|choti|chota)\s+)?)+$",
+                           re.I)
 _CONCRETE_FIRST = ("to_taste", "little", "bit_more", "lots")
 
 
@@ -211,6 +214,11 @@ def _amount_spans(sentence: str) -> list[tuple[int, int, str | None]]:
     for pattern, mkey in measures.PHRASES:
         for m in re.finditer(pattern, low):
             start, end = m.start(), m.end()
+            # "chini se thoda kam", "thoda zyada": a comparison with another amount, not an amount
+            if mkey in ("little", "bit_more", "lots") and (
+                    re.match(r"\s*(?:sa |si )?(?:kam|zyada|jyada|jada|adhik|more|less)\b", low[end:])
+                    or re.search(r"\b(?:se|than)\s+$", low[:start])):
+                continue
             if pre := _COUNT_PREFIX.search(low[:start]):
                 start = pre.start() if pre.group(0).strip() else start
             if post := re.match(r"\s+(?:bhar|sa|si)\b", low[end:]):
@@ -267,15 +275,20 @@ def ingredient_amounts(transcript: str) -> dict[str, list[Amount]]:
         low = sentence.lower()
         used_foods: set[int] = set()
 
+        strong_hit: dict[tuple[int, int], bool] = {}
+
         def target_of(start: int, end: int) -> int | None:
             after = [i for i, f in enumerate(foods) if f[0] >= end]
             before = [i for i, f in enumerate(foods) if f[1] <= start]
             if after and all(w in _FILLER_WORDS for w in _gap_words(low[end:foods[after[0]][0]])) \
                     and len(_gap_words(low[end:foods[after[0]][0]])) <= 3:
+                strong_hit[(start, end)] = True
                 return after[0]
             if before and len(_gap_words(low[foods[before[-1]][1]:start])) <= 6:
+                strong_hit[(start, end)] = len(_gap_words(low[foods[before[-1]][1]:start])) <= 2
                 return before[-1]
             if after and len(_gap_words(low[end:foods[after[0]][0]])) <= 3:
+                strong_hit[(start, end)] = False
                 return after[0]
             return None
 
@@ -298,7 +311,7 @@ def ingredient_amounts(transcript: str) -> dict[str, list[Amount]]:
                 if (cnt := measures.count_of(phrase)) and mkey not in ("few", "little", "bit_more", "lots", "to_taste"):
                     qty, metric = measures.scale(qty, metric, *cnt)
                 out.setdefault(key, []).append(Amount(key, phrase, qty + (f" ({metric})" if metric not in ("-", "") else ""),
-                                                      est.note, False))
+                                                      est.note, False, strong_hit.get((start, end), True)))
         # "do hari mirch", "ek pyaaz": a plain count right before a food is exact
         for i, (fs, fe, key) in enumerate(foods):
             if i in used_foods or key in out and any(a.exact for a in out[key]):
@@ -312,6 +325,21 @@ def ingredient_amounts(transcript: str) -> dict[str, list[Amount]]:
         # a concrete amount beats "andaaz se / swaad anusaar" said about the same food
         if any(measures.measure_key(a.phrase) not in _CONCRETE_FIRST for a in amts if not a.exact):
             amts = [a for a in amts if a.exact or measures.measure_key(a.phrase) != "to_taste"]
+            # ...and a passing "thoda" a few words away from the food is talk, not a second amount
+            amts = [a for a in amts if a.exact or a.strong or measures.measure_key(a.phrase) not in _CONCRETE_FIRST]
+        if any(a.exact for a in amts):  # "ek kilo gajar": that's the amount
+            amts = [a for a in amts if a.exact][:1]
+        # a long voice note repeats itself: one amount per kind of measure, two at most ("thoda sa" + "do chammach")
+        seen_kind, trimmed = set(), []
+        for a in amts:
+            kind = "exact" if a.exact else measures.measure_key(a.phrase)
+            if kind not in seen_kind:
+                seen_kind.add(kind)
+                trimmed.append(a)
+        # if there are more than two, keep the most measurable: exact, then cups/spoons/handfuls, then "thoda"
+        rank = lambda a: 0 if a.exact else 2 if measures.measure_key(a.phrase) in _CONCRETE_FIRST else 1  # noqa: E731
+        keep = sorted(trimmed, key=rank)[:2]
+        amts = [a for a in trimmed if a in keep]  # her order
         seen, uniq = set(), []
         for a in amts:
             if (a.phrase.lower(), a.quantity) not in seen:
@@ -473,7 +501,7 @@ _HI_NUM = {"ek": 1, "do": 2, "teen": 3, "tin": 3, "char": 4, "chaar": 4, "paanch
            "nau": 9, "das": 10, "barah": 12, "pandrah": 15,
            "bees": 20, "pachees": 25, "tees": 30, "chaalis": 40, "pachaas": 50}
 _SPOKEN_TIME = re.compile(r"\b((?:" + "|".join(_HI_NUM) + r"|\d+)(?:\s*(?:-|se)?\s*(?:" + "|".join(_HI_NUM)
-                          + r"|\d+))?|aadha|dedh)\s+(minute|minat|mint|min|ghanta|ghante|hour|seeti|siti|whistle)", re.I)
+                          + r"|\d+))?|aadha|dedh)\s+(minu?te?h?|minat|minuth|mint|min|ghanta|ghante|hour|seeti|siti|whistle)", re.I)
 
 
 def spoken_time(quote: str) -> str | None:
@@ -929,7 +957,7 @@ def decode(transcript: str) -> list[Span]:
             eng = FOODS[key].split(" (")[0]
             name = key if eng.lower() == key else f"{key} ({eng})"
             spans.append(Span(start, start + len(a.phrase), "amount", f"{_short(a.quantity)} of {name}"))
-    for m in re.finditer(r"\b(dh[ie]e?m[ie]?|halki|tez|tej|medium|madhyam|full|slow|low|high)\s+(aa?n?ch|aanch|flame|gas)\b",
+    for m in re.finditer(r"\b(dh[ie]e?m[ie]?|halki|tez|tej|medium|madhyam|full|slow|low|high)\s+(aa?n?ch|aanch|aaj|aanj|flame|gas)\b",
                          low):
         word = m.group(1)
         level = ("low" if re.match(r"dh|halki|slow|low", word) else "high" if re.match(r"tez|tej|full|high", word)

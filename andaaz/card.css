@@ -15,7 +15,7 @@ h1, h2, h3 { color:#7a1f1f; }
 .winter { font-style:italic; color:#6b4a3a; border-left:4px solid #e3a14f; padding-left:.75rem; }
 .meta { color:#7a5a48; font-size:.95rem; }
 .ing { display:flex; justify-content:space-between; gap:1rem; padding:.45rem 0; border-bottom:1px dashed #eedccb; }
-.ing .q { font-weight:700; color:#7a1f1f; white-space:nowrap; }
+.ing .q { font-weight:700; color:#7a1f1f; text-align:right; max-width:55%; }
 .badge { display:inline-block; font-size:.75rem; padding:.05rem .5rem; border-radius:999px; background:#fff1c9;
          color:#8a5a00; margin-left:.35rem; }
 .said { color:#8a6d5d; font-size:.85rem; }
