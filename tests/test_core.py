@@ -672,3 +672,32 @@ def test_whisper_hallucinations_dropped(monkeypatch):
     monkeypatch.setattr(local_stt, "decode_audio", lambda b: b)
     out = local_stt.transcribe_local(b"x", "a.mp3")["text"]
     assert out == "ek katori suji daalo thoda sa ghi dalo"
+
+
+def test_long_note_is_focused_for_small_models():
+    filler = "Aaj hum aapko ek bahut acchi cheez dikhane wale hain jo sabko pasand aati hai. " * 60
+    t = filler + "Kadhai mein thoda sa ghee daal, phir ek katori suji daal aur dheemi aanch pe bhoon. " + filler
+    out, trimmed = kitchen.focus(t, 600)
+    assert trimmed and "ek katori suji" in out and len(out.split()) <= 600
+    assert kitchen.focus("ek katori suji daalo.", 600) == ("ek katori suji daalo.", False)
+
+
+def test_invented_recipe_is_rejected():
+    """What a small model wrote when the transcript overflowed its memory: an oven recipe in English,
+    'water: dog', the dish itself as an ingredient, and quotes she never said."""
+    t = GULAB_JAMUN.read_text(encoding="utf-8")
+    r = _recipe([dict(name="Water (paani)", quantity="dog", is_estimate=False),
+                 dict(name="Gulab Jamun", quantity="4-6", is_estimate=True),
+                 dict(name="Khoya", quantity="1/2 cup", is_estimate=True)],
+                [dict(instruction="Place the balls on a baking sheet and bake at 350°F.",
+                      dadi_quote="The balls are placed on a baking sheet and baked in the oven."),
+                 dict(instruction="Add maida and mix.", dadi_quote="Hum isme daal denge 2 chammach maida.")])
+    r.title = "Gulab Jamun Recipe"
+    out = kitchen.clean(r, t, "english")
+    names = [i.name.lower() for i in out.ingredients]
+    assert not any("gulab jamun" in n for n in names)
+    assert next(i for i in out.ingredients if "water" in i.name.lower()).quantity.startswith("2 cups")
+    assert next(i for i in out.ingredients if "khoya" in i.name.lower()).quantity == "250 g"
+    assert not any("bake" in s.instruction.lower() for s in out.steps)     # invented step gone
+    assert out.steps[0].dadi_quote == "Hum isme daal denge 2 chammach maida."
+    assert "lentils" not in " ".join(names)

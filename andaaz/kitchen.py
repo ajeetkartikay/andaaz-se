@@ -44,7 +44,8 @@ FOODS: dict[str, str] = {
     "elaychi": "green cardamom", "dhaniya": "coriander", "lahsun": "garlic", "pyaz": "onion", "suji": "semolina", "moongphali": "peanuts", "nariyal": "coconut",
     "bathua": "bathua greens", "hari mirch": "green chillies", "tulsi": "holy basil (tulsi)", "pudina": "mint",
     "kadi patta": "curry leaves", "makki ka aata": "maize flour", "makki ki roti": "makki ki roti (to serve)", "imli": "tamarind", "rai": "mustard seeds",
-    "chawal": "rice", "dal": "lentils", "moong dal": "split moong lentils", "chana": "chickpeas",
+    "chawal": "rice", "moong dal": "split moong lentils", "masoor dal": "red lentils", "toor dal": "pigeon peas (toor dal)",
+    "arhar dal": "pigeon peas (arhar dal)", "chana dal": "split chickpeas", "urad dal": "black gram (urad dal)", "chana": "chickpeas",
     "rajma": "kidney beans", "gobhi": "cauliflower", "baingan": "aubergine", "nimbu": "lemon", "shahad": "honey",
     "kesar": "saffron", "garam masala": "garam masala", "dhaniya patti": "coriander leaves", "sooji ka": "semolina",
 }
@@ -714,7 +715,7 @@ def main_food(transcript: str) -> str | None:
     """The food the dish is built on: the first vegetable, flour, grain or khoya she names."""
     keys = [k for k in keys_in(transcript, FOODS) if k not in negated(transcript) and "(to serve)" not in FOODS[k]]
     for k in keys:
-        if measures.categorize(k) in ("produce", "flour", "khoya") or k in ("dal", "chawal", "rajma", "chana",
+        if measures.categorize(k) in ("produce", "flour", "khoya") or k in ("moong dal", "masoor dal", "toor dal", "chana dal", "urad dal", "chawal", "rajma", "chana",
                                                                              "moong dal", "paneer", "chai patti"):
             return k
     return keys[0] if keys else None
@@ -777,6 +778,35 @@ CUES_HI = {
 }
 
 
+_COOKING_SIGNAL = re.compile(
+    r"\b(?:daal|dal|daalo|daal do|daalna|mila|bhoon|bhun|paka|pak|ubaal|ubal|garam|thanda|kaat|kat|chheel|pees|"
+    r"gundh|bel|tal|fry|bake|stir|chala|dhak|nikaal|rakh|minute|minat|ghant|seeti|aanch|flame|gas|cup|katori|"
+    r"chammach|mutthi|chutki|gram|kilo|litre|jab tak|tab tak|ho jaaye|add|mix|cook|heat|boil)\w*", re.I)
+
+
+def focus(transcript: str, max_words: int = 700) -> tuple[str, bool]:
+    """A long voice note has a lot of talk around the cooking. Keep the sentences about cooking (a food,
+    an amount, an action, a time, a cue), in her order, so a small model's memory holds all of them.
+    Returns (text, trimmed?)."""
+    words = transcript.split()
+    if len(words) <= max_words:
+        return transcript, False
+    sentences = [x for x in re.split(r"(?<=[.!?।])\s+|\n+", transcript) if x.strip()]
+    keep = [x for x in sentences if food_keys(x) or _amount_spans(x) or _COOKING_SIGNAL.search(x)
+            or any(re.search(p, x.lower()) for p, _ in CUES)]
+    out, n = [], 0
+    for x in keep:
+        w = len(x.split())
+        if n + w > max_words:
+            break
+        out.append(x.strip())
+        n += w
+    return " ".join(out), True
+
+
+_SANE_QTY = re.compile(r"\d|to taste|swaad|start with|as needed|pinch|handful|ask her|a little|few|some", re.I)
+
+
 def clean(recipe: Recipe, transcript: str, output_language: str = "english", refine: bool = False,
           strict: bool = True) -> Recipe:
     """Check a recipe against her actual words. Never invents content; only corrects, grounds and trims.
@@ -837,6 +867,16 @@ def clean(recipe: Recipe, transcript: str, output_language: str = "english", ref
         _rename(ing, [key], output_language)
         kept.append(ing)
         covered.add(key)
+    # no "water: dog", no "Gulab Jamun: 4-6" as an ingredient of gulab jamun
+    dish = (dish_in(transcript) or "").lower()
+    title_words = {w for w in _words(r.title).split() if len(w) > 3 and w not in ("recipe", "dadi")}
+    kept = [i for i in kept if not (title_words and set(_words(i.name).split()) <= title_words | {"recipe"})
+            and not (dish and dish in i.name.lower())]
+    for ing in kept:
+        if not _SANE_QTY.search(ing.quantity):
+            ing.quantity, ing.is_estimate = "ask her", True
+            ing.estimate_note = ing.estimate_note or "She didn't say how much."
+
     # her order, and a capital letter: "ghee" -> "Ghee"
     tw0 = _words(transcript)
     def first_said(ing: Ingredient) -> int:
@@ -857,6 +897,10 @@ def clean(recipe: Recipe, transcript: str, output_language: str = "english", ref
 
     # 2. steps: her order, honest heat and time, no copy-pasted cues
     tw = _words(transcript)
+    if strict:  # a "quote" she never said is the model writing its own recipe: drop it
+        for s_ in r.steps:
+            if s_.dadi_quote and _position(s_.dadi_quote, tw) is None:
+                s_.dadi_quote = None
     pos = [_position(s.dadi_quote, tw) for s in r.steps]
     last = -1
     order = []

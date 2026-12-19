@@ -83,10 +83,9 @@ def _clock(sec: float) -> str:
 
 def _run(model, audio, language: str, on_status=lambda msg: None):
     duration = len(audio) / 16000 if hasattr(audio, "__len__") else 0
-    # long voice notes: a faster search, so an 8-minute note doesn't take 8 minutes
-    beam = 5 if duration < 180 else 1
+    # beam 5 always: on long, noisy notes a faster search garbles Hinglish badly (we tried)
     segments, info = model.transcribe(audio, language=WHISPER_LANG.get(language), task="transcribe",
-                                      initial_prompt=KITCHEN_PROMPT, vad_filter=True, beam_size=beam,
+                                      initial_prompt=KITCHEN_PROMPT, vad_filter=True, beam_size=5,
                                       condition_on_previous_text=False)
     # segments is lazy: the real work (and any GPU error) happens while we read it, so read it here
     kept: list[str] = []

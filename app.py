@@ -155,6 +155,12 @@ if ss.transcript:
         out_lang = st.radio("Write the recipe in", ["english", "hinglish", "hindi"], horizontal=True,
                             index=["english", "hinglish", "hindi"].index(ss.out_lang),
                             format_func={"english": "English", "hinglish": "Hinglish", "hindi": "हिंदी"}.get)
+        if settings.local and len(ss.transcript.split()) > 600:
+            from andaaz.kitchen import focus
+            _kept, _ = focus(ss.transcript)
+            st.caption(f"ℹ️ Long voice note ({len(ss.transcript.split())} words). The laptop model reads the "
+                       f"{len(_kept.split())} words about cooking; the decoder and the checks still use all of it. "
+                       "For the best recipe, record one stage per voice note.")
         if out_lang == "hindi" and settings.local and any(x in settings.ollama_model for x in (":0.6b", ":1.7b", ":4b")):
             st.caption("ℹ️ Writing in Devanagari needs a bigger model. With a small laptop model, "
                        "English or Hinglish reads better (AWS mode handles Hindi well).")

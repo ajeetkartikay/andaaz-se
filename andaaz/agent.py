@@ -177,9 +177,18 @@ def _run(prompt: str, transcript: str = "", output_language: str = "english",
     )
 
 
+def _for_model(transcript: str, max_words: int = 600) -> str:
+    """Small laptop models have a small memory: give them the cooking sentences of a long note.
+    (Bedrock models read everything.)"""
+    if not settings.local:
+        return transcript
+    text, trimmed = kitchen.focus(transcript, max_words)
+    return text + ("\n(Only the sentences about cooking from a long voice note are shown.)" if trimmed else "")
+
+
 def make_recipe(transcript: str, output_language: str = "english") -> tuple[Recipe, str]:
     prompt = ("Here is the transcript of the voice note. Turn it into a recipe.\n\n"
-              f"<transcript>\n{transcript}\n</transcript>")
+              f"<transcript>\n{_for_model(transcript)}\n</transcript>")
     return _run(_with_language(prompt, output_language), transcript, output_language)
 
 
@@ -192,7 +201,7 @@ def refine_recipe(transcript: str, recipe: Recipe, answers: dict[str, str],
         "got these answers. Update the recipe: replace estimates with real amounts where answered "
         "(is_estimate=false), fix unclear steps, and drop questions that are now answered. "
         "Keep everything else the same.\n\n"
-        f"<transcript>\n{transcript}\n</transcript>\n\n"
+        f"<transcript>\n{_for_model(transcript, 350)}\n</transcript>\n\n"
         f"<current_recipe>\n{recipe.model_dump_json(indent=1)}\n</current_recipe>\n\n"
         f"<answers>\n{qa}\n</answers>"
     )
