@@ -25,6 +25,8 @@ _load_dotenv()
 class Settings:
     region: str = field(default_factory=lambda: os.getenv("AWS_REGION", "us-east-1"))
     bucket: str = field(default_factory=lambda: os.getenv("ANDAAZ_BUCKET", ""))
+    # DynamoDB table for the family cookbook (AWS mode). Empty: recipes are saved in ./cookbook instead.
+    table: str = field(default_factory=lambda: os.getenv("ANDAAZ_TABLE", ""))
     s3_prefix: str = field(default_factory=lambda: os.getenv("ANDAAZ_S3_PREFIX", "andaaz-se/"))
     # Tried in order. If the first isn't enabled on your account, the next one is used.
     model_ids: list[str] = field(default_factory=lambda: [

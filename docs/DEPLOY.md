@@ -8,7 +8,8 @@ Browser ──https──> Amazon CloudFront ──> EC2 (Streamlit app, IAM rol
                                             ├─> Amazon S3 (voice notes, auto-deleted after 7 days)
                                             ├─> Amazon Transcribe
                                             ├─> Amazon Bedrock (Strands agent)
-                                            └─> Amazon Polly (read aloud)
+                                            ├─> Amazon Polly (read aloud)
+                                            └─> Amazon DynamoDB (family cookbook)
 ```
 
 Cost: about $0.50 a day on `t3.small`, well inside the $200 credits. Delete it after results (last step).
@@ -30,6 +31,7 @@ Cost: about $0.50 a day on `t3.small`, well inside the $200 credits. Delete it a
 7. **Outputs** tab → open **AppUrl** (`https://xxxx.cloudfront.net`). If you see a 502/504, the server is still
    installing; wait 5 more minutes and refresh.
 8. Try it on your phone too: record with the mic, then Cook mode → Read it aloud.
+9. **📚 Save to the family cookbook**, copy the link, and open it on another phone: the same recipe opens.
 
 ## Update after you push new code
 

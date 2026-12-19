@@ -593,3 +593,42 @@ def test_bedrock_result_is_checked_too(monkeypatch):
     assert sugar.quantity.startswith("3/4 cup") and sugar.original_phrase == "ek katori"
     assert not any("chamach" in i.name.lower() for i in got.ingredients)
     assert [s.dadi_quote for s in got.steps][0] == sloppy.steps[0].dadi_quote   # big model's order kept
+
+
+# --- family cookbook --------------------------------------------------------------------------
+
+def test_cookbook_local_folder(tmp_path, monkeypatch):
+    from andaaz import cookbook
+    monkeypatch.setattr(cookbook, "LOCAL_DIR", tmp_path)
+    monkeypatch.setattr(cookbook.settings, "table", "")
+    r = _sloppy_recipe()
+    rid = cookbook.save(r, TRANSCRIPT, "ollama/qwen3:1.7b")
+    got = cookbook.get(rid)
+    assert got.recipe.title == r.title and got.transcript == TRANSCRIPT and got.model == "ollama/qwen3:1.7b"
+    assert cookbook.save(r, TRANSCRIPT, recipe_id=rid) == rid                  # update keeps the link
+    assert [e.id for e in cookbook.recent()] == [rid]
+    assert cookbook.get("../../etc/passwd") is None and cookbook.get("nope12") is None
+    assert cookbook.share_url(rid, "https://x.cloudfront.net/") == f"https://x.cloudfront.net/?r={rid}"
+
+
+def test_cookbook_dynamodb(monkeypatch):
+    moto = pytest.importorskip("moto")
+    import boto3
+    from andaaz import cookbook
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
+    with moto.mock_aws():
+        boto3.client("dynamodb", region_name="us-east-1").create_table(
+            TableName="cookbook", BillingMode="PAY_PER_REQUEST",
+            AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
+            KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}])
+        monkeypatch.setattr(cookbook.settings, "table", "cookbook")
+        monkeypatch.setattr(cookbook.settings, "mode", "aws")
+        monkeypatch.setattr(cookbook.settings, "region", "us-east-1")
+        monkeypatch.setattr(cookbook.settings, "mock", False)
+        assert cookbook.backend() == "dynamodb"
+        a = cookbook.save(_sloppy_recipe(), TRANSCRIPT, "bedrock")
+        b = cookbook.save(_recipe([], []), "chai", "bedrock")
+        assert cookbook.get(a).recipe.ingredients and cookbook.get(b).transcript == "chai"
+        assert {e.id for e in cookbook.recent()} == {a, b}
+        assert cookbook.get(a).recipe.model_dump() == _sloppy_recipe().model_dump()

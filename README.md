@@ -49,6 +49,8 @@ the **Paste text** tab, or record your own.
 8. **Cook mode**: one big step at a time, an ingredient checklist, and **Read it aloud** (Amazon Polly or
    the browser's voice) so you never touch the phone with ghee-covered hands.
 9. **English, Hinglish or हिंदी**, then a printable recipe card, Markdown, or **share on WhatsApp**.
+10. **📚 Family cookbook**: save the recipe and get a link the whole family can open, cook from, and ask dadi
+    again. On AWS it lives in Amazon DynamoDB; on a laptop, in a local folder. Audio is never kept.
 
 ## Design rules: the numbers aren't the AI's
 
@@ -90,6 +92,7 @@ flowchart LR
     K --> H[Structured Recipe<br/>Pydantic]
     H --> I[Ask-dadi loop] --> E
     H --> J[Recipe card · Andaaz decoder · Cook mode · WhatsApp]
+    H --> M[(Amazon DynamoDB<br/>family cookbook + share link)]
     J --> L[Amazon Polly<br/>read step aloud]
 ```
 
@@ -102,6 +105,7 @@ flowchart LR
 | **Amazon Polly** | Reads steps aloud in Cook mode, and generates a Hindi test voice note. |
 | **CloudFormation, EC2, CloudFront** | One-click deploy with an HTTPS link; the server uses an IAM role (no keys) and only CloudFront can reach it. |
 | **S3 lifecycle** | Family voice notes are private and auto-deleted after 7 days. |
+| **Amazon DynamoDB** | The family cookbook: each saved recipe (and her transcript, for the decoder) behind an unguessable share link. On-demand billing, encrypted, point-in-time recovery. The app's IAM role can only get, put and scan this one table. |
 
 ### The hard part: "thoda sa"
 
@@ -151,20 +155,22 @@ andaaz/measures.py      The "andaaz" table: vague phrase × ingredient type → 
 andaaz/schema.py        Recipe / Ingredient / Step / Question (structured output)
 andaaz/render.py        Recipe card HTML, Markdown + WhatsApp export
 andaaz/speak.py         Amazon Polly read-aloud for Cook mode
-andaaz/kitchen.py       Local mode: glossary + checks a small model's recipe against her actual words
+andaaz/kitchen.py       The kitchen check: glossary, amounts by Hindi word order, recipe vs her words, decoder
+andaaz/cookbook.py      Family cookbook: DynamoDB (AWS) or a local folder, share links
+andaaz/translit.py      Devanagari → Roman Hinglish for Whisper output
 samples/                Four transcripts to try: gajar ka halwa, masala chai, til ke laddoo, sarson ka saag
 andaaz/local_stt.py     Local mode: faster-whisper speech-to-text with a kitchen-word prompt
 andaaz/browser_voice.py Local mode: read-aloud with the browser's speech engine
-deploy/andaaz-se.yaml   CloudFormation: EC2 + IAM role + S3 + CloudFront
+deploy/andaaz-se.yaml   CloudFormation: EC2 + IAM role + S3 + DynamoDB + CloudFront
 scripts/make_sample_audio.py   Hindi test voice note with Amazon Polly
 docs/                   AWS setup guide, demo script
 ```
 
 ## Tests
 
-48 tests run on every push ([GitHub Actions](.github/workflows/tests.yml)). Many come from real failures:
+50 tests run on every push ([GitHub Actions](.github/workflows/tests.yml)). Many come from real failures:
 the exact recipe a 1.7B model wrote for gajar ka halwa, a real Whisper transcript with commas inside amounts,
-four dishes, an English-speaking cook, and Devanagari speech.
+four dishes, an English-speaking cook, Devanagari speech, and the cookbook against a simulated DynamoDB (moto).
 
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt
@@ -179,12 +185,12 @@ pytest -q
   use English or Hinglish output there, or Bedrock.
 - **Speech to text** still mishears some Hinglish words, so the transcript is always shown for checking first.
 - **One cook per recording** works best. A grandchild asking "kitna?" is handled; a busy family kitchen isn't yet.
-- No user accounts: recipes live in your browser session until you download or share them.
+- No user accounts yet: a cookbook link is private only because it is unguessable. Anyone with the link can open it.
 
 ## What's next
 
 - Line up video with the audio so a gesture ("itna") can be read from the frame.
-- A family cookbook: save recipes to DynamoDB and share a link (Amplify).
+- Family accounts (Amazon Cognito), so a cookbook is private to one family instead of link-based.
 - Custom Transcribe vocabulary for kitchen words (kaddukas, tadka, mawa) to cut transcription errors further.
 
 ## License

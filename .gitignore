@@ -4,3 +4,4 @@ __pycache__/
 *.pyc
 .pytest_cache/
 samples/*.mp3
+cookbook/

@@ -41,12 +41,37 @@ from andaaz.speak import step_script  # noqa: E402  (pure helper, no AWS)
 
 ss = st.session_state
 for k, v in {"transcript": "", "recipe": None, "model": "", "lang": "", "out_lang": "english",
-             "cook_step": 0, "have": set()}.items():
+             "cook_step": 0, "have": set(), "saved_id": None, "opened_id": None}.items():
     ss.setdefault(k, v)
 
 
 def reset() -> None:
     ss.transcript, ss.recipe, ss.model, ss.lang, ss.cook_step, ss.have = "", None, "", "", 0, set()
+    ss.saved_id = None
+
+
+from andaaz import cookbook  # noqa: E402
+
+
+def _base_url() -> str:
+    url = getattr(st.context, "url", "") or ""
+    return url.split("?")[0].rstrip("/")
+
+# A shared link (?r=abc123) opens that recipe from the family cookbook
+_rid = st.query_params.get("r")
+if _rid and _rid != ss.opened_id:
+    ss.opened_id = _rid
+    try:
+        entry = cookbook.get(_rid)
+    except Exception as e:  # noqa: BLE001
+        entry = None
+        st.error(f"Couldn't open the cookbook: {e}")
+    if entry and entry.recipe:
+        reset()
+        ss.recipe, ss.transcript, ss.model, ss.lang, ss.saved_id = (entry.recipe, entry.transcript, entry.model,
+                                                                    "from the family cookbook", entry.id)
+    elif entry is None:
+        st.warning("That recipe link doesn't exist (or was deleted).")
 
 
 stage = 3 if ss.recipe else 2 if ss.transcript else 1
@@ -66,6 +91,18 @@ elif settings.local:
 elif not settings.bucket:
     st.error("Set ANDAAZ_BUCKET in your .env file first (see docs/AWS_SETUP.md).")
     st.stop()
+
+try:
+    _book = cookbook.recent(20)
+except Exception:  # noqa: BLE001 - the cookbook is optional; the app works without it
+    _book = []
+if _book:
+    with st.expander(f"📚 Family cookbook ({len(_book)})", expanded=False):
+        st.caption("Every recipe the family has saved. Open one to cook it, ask dadi, or share it again.")
+        for e in _book:
+            if st.button(f"🍲 {e.title}", key=f"book_{e.id}", use_container_width=True):
+                st.query_params["r"] = e.id
+                st.rerun()
 
 # ---------------- Step 1: voice note ----------------
 with st.expander("1 · Add a voice note", expanded=stage == 1):
@@ -154,7 +191,19 @@ if ss.recipe:
         c2.download_button("⬇️ Markdown", render.to_markdown(r), file_name=f"{slug}.md", use_container_width=True)
         with c3.popover("📤 WhatsApp", use_container_width=True):
             st.caption("Copy and paste into the family group")
-            st.code(render.to_whatsapp(r), language=None)
+            st.code(render.to_whatsapp(r) + (f"\n\n{cookbook.share_url(ss.saved_id, _base_url())}"
+                                             if ss.saved_id else ""), language=None)
+        save_label = "📚 Save changes to the family cookbook" if ss.saved_id else "📚 Save to the family cookbook"
+        if st.button(save_label, use_container_width=True, type="primary" if not ss.saved_id else "secondary"):
+            try:
+                ss.saved_id = cookbook.save(r, ss.transcript, ss.model, recipe_id=ss.saved_id)
+                st.query_params["r"] = ss.opened_id = ss.saved_id
+                st.toast("Saved to the family cookbook 📚")
+            except Exception as e:  # noqa: BLE001
+                st.error(f"Couldn't save: {e}")
+        if ss.saved_id:
+            st.caption("🔗 Family link: anyone with this link can open this recipe, cook it and ask dadi.")
+            st.code(cookbook.share_url(ss.saved_id, _base_url()), language=None)
 
     with t_cook:
         if not r.steps:
@@ -232,4 +281,6 @@ if ss.recipe:
                f"Made with Amazon Transcribe + Strands Agents on Amazon Bedrock · model: {ss.model}")
     if st.button("↺ Start a new recipe"):
         reset()
+        st.query_params.clear()
+        ss.opened_id = None
         st.rerun()
