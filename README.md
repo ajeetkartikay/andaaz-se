@@ -7,7 +7,7 @@
 
 **Dadi doesn't measure. She just knows. Record her cooking, and get a recipe anyone can follow.**
 
-Every winter, someone's grandmother makes gajar ka halwa the way she always has: "thoda sa ghee",
+Every winter or any festival, someone's grandmother makes gajar ka halwa the way she always has: "thoda sa ghee",
 "ek mutthi kaju", "jab tak ghee kinare chhod de". None of it is written down. When a grandchild in a
 hostel or a new city tries to make it on their first winter away from home, they can't.
 
