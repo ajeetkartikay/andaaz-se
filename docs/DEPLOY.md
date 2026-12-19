@@ -61,3 +61,17 @@ sudo journalctl -u andaaz -n 50              # app errors (e.g. Bedrock access d
 
 CloudFormation → select `andaaz-se` → **Delete**. If it complains the bucket isn't empty, empty the bucket
 in S3 first (Outputs → BucketName), then delete again.
+
+## "Your account must be verified before you can add new CloudFront resources"
+
+New AWS accounts sometimes can't create CloudFront (or call Bedrock) until AWS verifies them. Don't wait:
+
+1. Delete the failed stack (CloudFormation → the stack → **Delete**).
+2. Create it again with the parameter **HttpsVia = `caddy`**. The server then gets a free Let's Encrypt
+   certificate itself, and your link is `https://<server-ip>.sslip.io` (see **Outputs → AppUrl**).
+3. Open a free support case (**Support Center → Create case → Account and billing**) asking AWS to verify
+   the account for CloudFront and Bedrock. When they do, you can switch back to `cloudfront`.
+
+Until Bedrock is enabled, the app still works end to end: recipes come out as a clearly labelled
+**kitchen-table draft** (amounts from the kitchen table, steps in her own words, no AI). Once Bedrock is
+enabled, the same app writes full recipes, with nothing to redeploy.

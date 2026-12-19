@@ -180,6 +180,10 @@ if ss.recipe:
     r: Recipe = ss.recipe
     st.markdown("### 3 · Your recipe")
     n_q = len(r.questions_for_cook)
+    if ss.model.startswith("kitchen table"):
+        st.info("🧂 **Kitchen-table draft.** The AI model isn't available on this AWS account yet, so this draft is "
+                "built only from her own sentences and the kitchen table: every amount is real, nothing is made up. "
+                "Try **Turn it into a recipe** again later for clearer steps.")
     t_card, t_cook, t_ask, t_dec = st.tabs(["📖 Recipe card", "👩‍🍳 Cook mode",
                                             f"🙋 Ask dadi ({n_q})" if n_q else "🙋 Ask dadi ✓", "🔍 Andaaz decoder"])
 

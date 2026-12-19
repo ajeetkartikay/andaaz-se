@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 
 from strands import Agent, tool
 from strands.models import BedrockModel
@@ -90,7 +91,8 @@ def _is_access_problem(err: Exception) -> bool:
     return any(s in text for s in (
         "accessdenied", "access denied", "not authorized", "use case", "model identifier is invalid",
         "resourcenotfound", "don't have access", "do not have access", "validationexception: the provided model",
-        "on-demand throughput isn", "inference profile",
+        "on-demand throughput isn", "inference profile", "operation not allowed", "not allowed for this account",
+        "account verification",
     ))
 
 
@@ -171,6 +173,11 @@ def _run(prompt: str, transcript: str = "", output_language: str = "english",
                 last_err = err
                 continue
             raise
+    if transcript and os.getenv("ANDAAZ_DRAFT_FALLBACK", "1") == "1":
+        # Bedrock not enabled for this account yet (new accounts wait for AWS verification):
+        # still give the family something true to cook from, clearly labelled.
+        log.warning("No Bedrock model available (%s); returning a kitchen-table draft.", last_err)
+        return kitchen.draft(transcript, output_language), kitchen.DRAFT_MODEL
     raise RuntimeError(
         "None of the Bedrock models are enabled on this AWS account yet. "
         "See docs/AWS_SETUP.md step 5. Last error: " + str(last_err)

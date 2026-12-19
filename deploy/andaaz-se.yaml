@@ -20,6 +20,14 @@ Parameters:
     Type: String
     Default: global.anthropic.claude-sonnet-4-6,global.amazon.nova-2-lite-v1:0
     Description: Bedrock models to try, in order
+  HttpsVia:
+    Type: String
+    Default: cloudfront
+    AllowedValues: [cloudfront, caddy]
+    Description: >-
+      How the app gets its HTTPS link (the microphone needs HTTPS). cloudfront = a CloudFront link.
+      caddy = a free Let's Encrypt certificate on the server itself, at https://<server-ip>.sslip.io
+      (use this if AWS says your account must be verified before using CloudFront).
   CloudFrontPrefixList:
     Type: String
     Default: pl-3b927c52
@@ -29,6 +37,9 @@ Parameters:
   LatestAmi:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
     Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+
+Conditions:
+  UseCloudFront: !Equals [!Ref HttpsVia, cloudfront]
 
 Resources:
   AudioBucket:
@@ -110,12 +121,15 @@ Resources:
   AppSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Andaaz Se - only CloudFront may reach the app port
-      SecurityGroupIngress:
-        - IpProtocol: tcp
-          FromPort: 8501
-          ToPort: 8501
-          SourcePrefixListId: !Ref CloudFrontPrefixList
+      GroupDescription: Andaaz Se - only CloudFront (or HTTPS) may reach the app
+      SecurityGroupIngress: !If
+        - UseCloudFront
+        - - IpProtocol: tcp
+            FromPort: 8501
+            ToPort: 8501
+            SourcePrefixListId: !Ref CloudFrontPrefixList
+        - - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+          - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
 
   AppInstance:
     Type: AWS::EC2::Instance
@@ -165,9 +179,32 @@ Resources:
           EOF
           systemctl daemon-reload
           systemctl enable --now andaaz
+          # HTTPS without CloudFront: Caddy gets a free Let's Encrypt certificate for <ip>.sslip.io
+          if [ "${HttpsVia}" = "caddy" ]; then
+            TOKEN=$(curl -sX PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
+            IP=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/public-ipv4)
+            curl -fsSL "https://caddyserver.com/api/download?os=linux&arch=amd64" -o /usr/local/bin/caddy
+            chmod +x /usr/local/bin/caddy
+            mkdir -p /etc/caddy /var/lib/caddy
+            printf '%s.sslip.io {\n  reverse_proxy 127.0.0.1:8501\n}\n' "$IP" > /etc/caddy/Caddyfile
+            cat > /etc/systemd/system/caddy.service <<EOF
+          [Unit]
+          Description=Caddy (HTTPS for Andaaz Se)
+          After=network-online.target andaaz.service
+          [Service]
+          Environment=XDG_DATA_HOME=/var/lib/caddy XDG_CONFIG_HOME=/var/lib/caddy
+          ExecStart=/usr/local/bin/caddy run --config /etc/caddy/Caddyfile
+          Restart=always
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+            systemctl daemon-reload
+            systemctl enable --now caddy
+          fi
 
   AppDistribution:
     Type: AWS::CloudFront::Distribution
+    Condition: UseCloudFront
     Properties:
       DistributionConfig:
         Enabled: true
@@ -194,7 +231,10 @@ Resources:
 Outputs:
   AppUrl:
     Description: Your live HTTPS link. Give it ~10 minutes after the stack finishes for setup to complete.
-    Value: !Sub "https://${AppDistribution.DomainName}"
+    Value: !If
+      - UseCloudFront
+      - !Sub "https://${AppDistribution.DomainName}"
+      - !Sub "https://${AppInstance.PublicIp}.sslip.io"
   BucketName:
     Value: !Ref AudioBucket
   CookbookTable:

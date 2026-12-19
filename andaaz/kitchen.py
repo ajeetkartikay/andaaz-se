@@ -1025,3 +1025,45 @@ def decode(transcript: str) -> list[Span]:
         elif not out or s.start >= out[-1].end:
             out.append(s)
     return out
+
+
+# --- A draft without any AI: when the model isn't available (e.g. Bedrock not enabled yet) ---------
+
+DRAFT_MODEL = "kitchen table only (AI model not available)"
+
+
+def draft(transcript: str, output_language: str = "english") -> Recipe:
+    """A recipe built only from her words and the kitchen table: no language model at all.
+
+    Ingredients and amounts come from the kitchen table, steps are her own cooking sentences in her
+    order, with the flame, time and 'ready when' read from her words. Rough, but nothing in it is made up.
+    """
+    from .schema import Step
+    text, _ = focus(transcript, 400)
+    sentences = [x.strip() for x in re.split(r"(?<=[.!?।])\s+|\n+", text) if x.strip()]
+    steps = []
+    for x in sentences:
+        if not (food_keys(x) or _COOKING_SIGNAL.search(x) or _amount_spans(x)):
+            continue
+        low = x.lower()
+        heat = ("low" if re.search(r"dh[ie]e?m|halki aa?n?ch|\blow\b", low) else
+                "high" if re.search(r"\btez\b|\bhigh\b|full aa?n?ch", low) else
+                "medium" if re.search(r"medium|madhyam", low) and HEAT_WORDS.search(low) else "none")
+        cues = [t for p, t in CUES if re.search(p, low)]
+        if output_language == "hindi":
+            cues = [CUES_HI.get(c, c) for c in cues]
+        cue = "; ".join(cues)
+        steps.append(Step(number=len(steps) + 1, instruction=x, heat=heat, time_hint=spoken_time(x),
+                          sensory_cue=(cue[:1].upper() + cue[1:]) if cue else None))
+    dish = dish_in(transcript)
+    main = main_food(transcript)
+    title = (" ".join(w if w in ("ka", "ki", "ke") else w.capitalize() for w in dish.split()) if dish
+             else f"Dadi's {main.title()} recipe" if main else "Dadi's recipe")
+    r = Recipe(title=title, language_detected="Hinglish", servings="ask her", total_time=_total_time(steps) or "ask her",
+               winter_note="A draft from her own words and the kitchen table. Make it again when the AI is back "
+                           "for clearer steps.",
+               ingredients=[], steps=steps, confidence="low")
+    # the same check fills in every food she named with the kitchen-table amount, and the questions to ask her
+    r = clean(r, transcript, output_language, strict=False)
+    r.questions_for_cook = _questions(r)
+    return r

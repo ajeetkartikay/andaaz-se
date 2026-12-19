@@ -701,3 +701,25 @@ def test_invented_recipe_is_rejected():
     assert not any("bake" in s.instruction.lower() for s in out.steps)     # invented step gone
     assert out.steps[0].dadi_quote == "Hum isme daal denge 2 chammach maida."
     assert "lentils" not in " ".join(names)
+
+
+def test_bedrock_not_enabled_gives_kitchen_table_draft(monkeypatch):
+    """New AWS accounts can wait days for Bedrock: the live app still gives a true, labelled draft."""
+    from andaaz import agent
+    monkeypatch.setattr(agent.settings, "mode", "aws")
+    monkeypatch.setattr(agent.settings, "mock", False, raising=False)
+
+    class Blocked:
+        def __init__(self, *a, **k): ...
+        def __call__(self, *a, **k):
+            raise RuntimeError("An error occurred (ValidationException) when calling the ConverseStream "
+                               "operation: Operation not allowed")
+
+    monkeypatch.setattr(agent, "BedrockModel", lambda **k: object())
+    monkeypatch.setattr(agent, "Agent", Blocked)
+    r, model = agent.make_recipe(_sample("masala_chai"))
+    assert model == kitchen.DRAFT_MODEL and r.title == "Chai"
+    water = next(i for i in r.ingredients if "water" in i.name.lower())
+    assert water.quantity.startswith("2 cups")
+    assert r.steps[0].heat == "high" and "boil" in r.steps[0].sensory_cue
+    assert r.confidence == "low" and r.questions_for_cook
