@@ -40,7 +40,14 @@ FOODS: dict[str, str] = {
     "aata": "whole wheat flour", "maida": "refined flour", "besan": "gram flour", "sooji": "semolina",
     "suji": "semolina", "makki": "maize flour", "chai patti": "tea leaves", "paani": "water", "pani": "water",
     "tel": "oil", "sarson ka tel": "mustard oil", "baking powder": "baking powder", "baking soda": "baking soda",
-    "meetha soda": "baking soda", "gulab jal": "rose water", "rooh afza": "rose syrup", "custard": "custard powder", "adarak": "ginger", "ilaychi": "green cardamom",
+    "meetha soda": "baking soda", "meda": "refined flour", "maeda": "refined flour",
+    # English kitchen words, for cooks who say the ingredient list in English
+    "sugar": "sugar", "powdered sugar": "powdered sugar", "powder sugar": "powdered sugar", "icing sugar": "icing sugar", "brown sugar": "brown sugar",
+    "milk": "milk", "milk powder": "milk powder", "condensed milk": "condensed milk", "salt": "salt",
+    "cooking oil": "cooking oil", "oil": "oil", "butter": "butter", "flour": "flour", "all purpose flour": "refined flour",
+    "vanilla essence": "vanilla essence", "vanilla extract": "vanilla extract", "cocoa powder": "cocoa powder",
+    "curd": "curd", "yogurt": "yogurt", "cream": "cream", "egg": "egg", "eggs": "eggs", "honey": "honey",
+    "corn flour": "corn flour", "cornflour": "corn flour", "chocolate": "chocolate", "rice": "rice", "water": "water", "gulab jal": "rose water", "rooh afza": "rose syrup", "custard": "custard powder", "adarak": "ginger", "ilaychi": "green cardamom",
     "elaychi": "green cardamom", "dhaniya": "coriander", "lahsun": "garlic", "pyaz": "onion", "suji": "semolina", "moongphali": "peanuts", "nariyal": "coconut",
     "bathua": "bathua greens", "hari mirch": "green chillies", "tulsi": "holy basil (tulsi)", "pudina": "mint",
     "kadi patta": "curry leaves", "makki ka aata": "maize flour", "makki ki roti": "makki ki roti (to serve)", "imli": "tamarind", "rai": "mustard seeds",
@@ -51,6 +58,11 @@ FOODS: dict[str, str] = {
 }
 
 # "carrots" -> "gajar": lets us recognise an ingredient the model already wrote in English.
+# English words added for English speakers that are the same food as one of her Hindi words
+_ENGLISH_KEYS = {"sugar", "milk", "salt", "oil", "butter", "curd", "rice", "water", "honey"}
+_CANON = {k: h for k in _ENGLISH_KEYS
+          for h in [next((x for x, v in FOODS.items() if v == FOODS[k] and x not in _ENGLISH_KEYS), None)] if h}
+
 ENGLISH_TO_KEY: dict[str, str] = {}
 for _k, _v in FOODS.items():
     for _w in {_v.split(" (")[0].lower(), _v.split(" (")[0].lower().rstrip("s")}:
@@ -59,6 +71,7 @@ for _k, _v in FOODS.items():
 
 def food_keys(text: str, mentioned: list[str] | None = None) -> list[str]:
     """Her words in an ingredient name, or the English names mapped back to her words."""
+    # "sugar" in a model-written step is her "cheeni": one food (the `mentioned` step below picks her spelling)
     keys = keys_in(text, FOODS)
     t = _words(text)
     for k in keys:  # "Mawa (milk solids)": the word "milk" here explains mawa, it isn't doodh
@@ -89,7 +102,11 @@ COOKING_WORDS: dict[str, str] = {
 
 # Phrases that mean "this amount is exact" (ek kilo, 1 litre, 200 gram ...).
 _NUM = r"(?:\d+(?:\.\d+)?|ek|do|doo|teen|tin|char|chaar|paanch|aadha|adha|dedh|dhai|half|one|two|three)"
-EXACT_RE = re.compile(rf"\b{_NUM}\s*(?:kilo|kg|kilogram|litre|liter|ltr|gram|grams|gm|ml|g)\b", re.I)
+EXACT_RE = re.compile(rf"\b{_NUM}\s*(?:kilo|kg|kilogram|litre|liter|ltr|gram|grams|gm|ml|g)\b"
+                      # a written-recipe amount: "1 1/2 cup", "1/4 teaspoon", "8 to 10 drops"
+                      r"|(?<![\d/])(?:\d+\s+\d/\d|\d/\d)(?![\d/])\s*(?:cups?|teaspoons?|tsp|tablespoons?|tbsp)\b"
+                      r"(?:\s+of\b)?|(?<![\d/])\d+(?:\s*(?:to|-)\s*\d+)?(?![\d/])\s*(?:teaspoons?|tablespoons?|drops?)\b"
+                      r"(?:\s+of\b)?", re.I)
 
 HEAT_WORDS = re.compile(r"\baa?n?ch\b|dh[ie]e?m[ie]? aaj|\baanch|\baach|flame|\bgas\b|dh[ie]e?m|\btez\b|\bslow\b|\bhigh\b|\blow\b|\bmedium\b", re.I)
 TIME_WORDS = re.compile(r"minute|minat|\bmin\b|ghant|second|\bder\b|\bhour|\bhr\b|\d", re.I)
@@ -106,12 +123,18 @@ def _words(text: str) -> str:
 def keys_in(text: str, table: dict[str, str]) -> list[str]:
     """Glossary keys that appear in text as whole words, longest first, no overlaps."""
     t = _words(text)
-    found: list[str] = []
+    found: dict[str, int] = {}
     for k in sorted(table, key=len, reverse=True):
-        if f" {k} " in t and not any(k in f for f in found):
-            found.append(k)
+        if (i := t.find(f" {k} ")) >= 0:
+            found[k] = i
+            # blank out what this key covered, so "milk" still counts where she says it alone,
+            # but not inside "milk powder"
+            t = re.sub(rf"(?<= ){re.escape(k)}(?= )", lambda m: "#" * len(m.group(0)), t)
     # keep transcript order so "kaju badam kishmish" stays in that order
-    return sorted(found, key=lambda k: t.index(f" {k} "))
+    keys = sorted(found, key=found.get)
+    if table is FOODS:  # "milk" and "doodh" are one food: one key, so amounts and names line up
+        keys = list(dict.fromkeys(_CANON.get(k, k) for k in keys))
+    return keys
 
 
 def glossary_for(transcript: str) -> str:
@@ -137,13 +160,15 @@ class Amount:
 
 _WORD_NUM = {"ek": "1", "do": "2", "doo": "2", "tin": "3", "teen": "3", "char": "4", "chaar": "4", "paanch": "5", "aadha": "1/2",
              "adha": "1/2", "dedh": "1 1/2", "dhai": "2 1/2", "half": "1/2", "one": "1", "two": "2", "three": "3"}
-_UNIT = {"kilo": "kg", "kilogram": "kg", "liter": "litre", "ltr": "litre", "gram": "g", "grams": "g", "gm": "g"}
+_UNIT = {"kilo": "kg", "kilogram": "kg", "liter": "litre", "ltr": "litre", "gram": "g", "grams": "g", "gm": "g",
+         "teaspoon": "tsp", "teaspoons": "tsp", "tablespoon": "tbsp", "tablespoons": "tbsp",
+         "of": "", "drop": "drops"}
 
 
 def _exact(text: str) -> str:
     """'ek kilo' -> '1 kg', 'aadha litre' -> '1/2 litre'."""
     words = text.lower().split()
-    return " ".join(_UNIT.get(w, _WORD_NUM.get(w, w)) for w in words)
+    return " ".join(x for w in words if (x := _UNIT.get(w, _WORD_NUM.get(w, w))))
 
 
 def _clauses(transcript: str) -> list[list[str]]:
@@ -187,7 +212,7 @@ _FILLER_WORDS = {"ka", "ki", "ke", "sa", "si", "se", "bhar", "of", "the", "a", "
                  "lal", "hari", "safed", "kata", "kati", "kata hua", "pisi", "pisa", "hui", "hua", "baarik", "mota",
                  "sukha", "sukhe", "chopped", "grated", "ground", "wala", "wali", "wale", "sabut", "pure", "khaas"}
 _COUNT_PREFIX = re.compile(r"(?:\b(?:ek|do|doo|teen|tin|chaar|char|paanch|aadhi|aadha|aadhe|adha|adhi|adhe|dedh|dhai|"
-                           r"one|two|three|half|a|chauthai|chothai|chawth|chautha|paav|pav|quarter|\d+(?:\.\d+)?)"
+                           r"one|two|three|half|a|chauthai|chothai|chawth|chautha|paav|pav|quarter|(?<![\d/])\d+(?:\.\d+)?(?![\d/]))"
                            r"\s+(?:se\s+|hai\s+|ka\s+|of\s+)?(?:(?:chhota|chhoti|chhote|bada|badi|choti|chota)\s+)?)+$",
                            re.I)
 _CONCRETE_FIRST = ("to_taste", "little", "bit_more", "lots")
@@ -686,6 +711,9 @@ DISHES = [
     "khichdi", "pulao", "biryani", "paratha", "aloo paratha", "gobhi paratha", "methi thepla", "poha", "upma",
     "dosa", "idli", "sambar", "rasam", "pakode", "pakora", "samosa", "matar paneer", "palak paneer", "paneer",
     "aloo gobhi", "baingan bharta", "bhindi", "raita", "achaar", "malpua", "gulab jamun", "jalebi", "panjiri",
+    "eggless cake", "chocolate cake", "sponge cake", "cake", "cupcakes", "muffins", "brownies", "cookies", "biscuits",
+    "pancakes", "sandwich", "pizza", "pasta", "maggi", "omelette", "custard", "pudding", "ice cream", "smoothie",
+    "lassi", "shake",
 ]
 _EXAMPLE_VALUES = {"dadi ka gajar ka halwa", "4-5 people", "1 hr 15 min"}
 
@@ -697,6 +725,10 @@ _OF = {"laddoo": "ke", "halwa": "ka", "saag": "ka", "kheer": "ki", "paratha": "k
 def dish_in(transcript: str) -> str | None:
     t = _words(transcript)
     for d in sorted(DISHES, key=len, reverse=True):
+        if d in ("dal", "daal") and not re.search(
+                r" da?al (?!(?:kar|ke|ka|ki|do|de|di|diya|dena|dein|den|dijiye|lo|le|li|liya|dete|dena|rahe|raha|rahi|"
+                r"sakte|dal|kr)\b)", t + " "):
+            continue
         if f" {d} " in t:
             if d in _OF:  # "laddoo" alone -> "til ke laddoo", from the first food she names
                 first = next((k for k in keys_in(transcript, FOODS) if k not in negated(transcript)
@@ -1045,6 +1077,10 @@ def draft(transcript: str, output_language: str = "english") -> Recipe:
     for x in sentences:
         if not (food_keys(x) or _COOKING_SIGNAL.search(x) or _amount_spans(x)):
             continue
+        if re.match(r"\W*(?:ingredients?|you will need|you need|saamagri|samagri|saamagriyan|cheezein)\b", x, re.I) \
+                or (len(_amount_spans(x)) >= 2 and not _COOKING_SIGNAL.search(x) and not _ENDS.search(x + " x")
+                    and not re.search(r"\b(?:daa?l|mila|kar|add|mix|put|pour)", x, re.I)):
+            continue  # her list of what she'll use: the ingredients come from the kitchen table instead
         low = x.lower()
         heat = ("low" if re.search(r"dh[ie]e?m|halki aa?n?ch|\blow\b", low) else
                 "high" if re.search(r"\btez\b|\bhigh\b|full aa?n?ch", low) else
@@ -1083,7 +1119,10 @@ _ENDS = re.compile(
     r"ubaa?lo|ubaal\s+lo|milao|mila\s+do|mila\s+lo|bhuno|bhoon\s+lo|bhun\s+lo|pakao|paka\s+lo|chalao|chala\s+do|"
     r"rakho|rakh\s+do|rakh\s+de|nikalo|nikaal\s+lo|chhaa?no|chhaan\s+lo|dhako|dhak\s+do|dhak\s+de|kaato|kaat\s+lo|"
     r"bhigo\s+do|bhigo\s+ke\s+rakho|ghisso|kaddukas\s+karo|pees\s+lo|bana\s+lo|bel\s+lo|tal\s+lo|sek\s+lo|"
-    r"banao|bana\s+do|utaar\s+lo|utaaro|parosna|paroso|serve\s+karo|add\s+karo|stir\s+karo))"
+    r"banao|bana\s+do|utaar\s+lo|utaaro|parosna|paroso|serve\s+karo|add\s+karo|stir\s+karo|"
+    # the polite recipe-video forms: "daalen", "milaen", "bake karen"
+    r"daa?len|daa?lein|karen|karein|kar\s+len|kar\s+lein|milaa?en|milaa?yen|chhaa?n\s+len|phent?en|"
+    r"rakhen|rakh\s+den|nikaa?len|pakaa?en|bhunen|ubaa?len|chalaa?en|dhak\s+den|kaat\s+len))"
     r"(?=\s+(?!(?:aur|ya|tab|to|ki|ke|ka|hai|hain|na|tak)\b)(?!jab\s+tak\b)\w)", re.I)
 
 

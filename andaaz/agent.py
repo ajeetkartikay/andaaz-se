@@ -28,10 +28,10 @@ Rules:
 1. Keep her voice. Keep sensory cues exactly as she meant them ("jab tak ghee kinare chhod de",
    "carrots should look glossy and darker"). Put them in `sensory_cue`, and a short original quote in
    `dadi_quote` (in her language).
-2. Amounts: if she gives an exact amount, use it (is_estimate=false). If she is vague
-   (thoda sa, ek mutthi, chutki, andaaz se, swaad anusaar, katori, glass, chammach...), you MUST call
-   the `estimate_quantity` tool with her phrase and the ingredient, then use its quantity,
-   set is_estimate=true, keep her phrase in `original_phrase`, and put the tool's note in `estimate_note`.
+2. Amounts: if she gives an exact amount, use it (is_estimate=false). Her vague amounts (thoda sa, ek mutthi,
+   chutki, katori, glass, chammach...) are already looked up in the kitchen table in the AMOUNTS list below:
+   copy those, set is_estimate=true, keep her phrase in `original_phrase`. Call the `estimate_quantity`
+   tool ONLY for a vague amount that is not in the AMOUNTS list.
    If she gives no amount at all for something, estimate sensibly from the rest of the recipe and mark it.
 3. Steps: short, ordered, one action each. Add heat level and time when said or clearly implied.
 4. Transcription errors: fix obvious ones silently (e.g. "gazar" -> gajar). If you can't tell what she
@@ -94,6 +94,13 @@ def _is_access_problem(err: Exception) -> bool:
         "on-demand throughput isn", "inference profile", "operation not allowed", "not allowed for this account",
         "account verification",
     ))
+
+
+def _is_limit(err: Exception) -> bool:
+    """New AWS accounts start with a small daily Bedrock token quota: 'Too many tokens per day'."""
+    text = f"{type(err).__name__} {err}".lower()
+    return any(s in text for s in ("throttling", "too many tokens", "too many requests", "rate exceeded",
+                                   "servicequotaexceeded", "quota"))
 
 
 def _with_language(prompt: str, output_language: str) -> str:
@@ -161,14 +168,14 @@ def _run(prompt: str, transcript: str = "", output_language: str = "english",
             model = BedrockModel(model_id=model_id, region_name=settings.region, temperature=0.2)
             agent = Agent(model=model, system_prompt=SYSTEM_PROMPT, tools=[estimate_quantity],
                           callback_handler=None)
-            result = agent(prompt, structured_output_model=Recipe)
+            result = agent(prompt + _hints(prompt), structured_output_model=Recipe)
             recipe = result.structured_output
             # Same promise in both modes: the numbers come from the kitchen table, not the model.
             if transcript and recipe is not None:
                 recipe = kitchen.clean(recipe, transcript, output_language, refine=refine, strict=False)
             return recipe, model_id
         except Exception as err:  # noqa: BLE001 - we want to fall back on model access errors
-            if _is_access_problem(err):
+            if _is_access_problem(err) or _is_limit(err):
                 log.warning("Model %s not available (%s); trying next.", model_id, err)
                 last_err = err
                 continue

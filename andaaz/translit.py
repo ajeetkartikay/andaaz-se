@@ -8,6 +8,7 @@ convert it. Simple rules, tuned for kitchen speech: the way people type Hindi on
 from __future__ import annotations
 
 import re
+import unicodedata
 
 _VOWELS = {"अ": "a", "आ": "a", "इ": "i", "ई": "i", "उ": "u", "ऊ": "u", "ऋ": "ri", "ए": "e", "ऐ": "ai",
            "ओ": "o", "औ": "au", "ऑ": "o"}
@@ -84,12 +85,36 @@ COMMON = {
 }
 
 
+# English kitchen words that Transcribe (hi-IN) writes in Hindi letters: "बेकिंग पाउडर" -> "beking paudar".
+LOANWORDS = {
+    "beking": "baking", "bekin": "baking", "paudar": "powder", "paudr": "powder", "shugar": "sugar",
+    "sugr": "sugar", "kek": "cake", "kek tin": "cake tin", "owan": "oven", "ovan": "oven", "aven": "oven",
+    "tuthpik": "toothpick", "tuthapik": "toothpick", "baitar": "batter", "betar": "batter", "batar": "batter",
+    "likwid": "liquid", "likvid": "liquid", "drai": "dry", "ingridients": "ingredients",
+    "ingrediyents": "ingredients", "ingridient": "ingredient", "vanila": "vanilla", "wanila": "vanilla",
+    "esens": "essence", "essens": "essence", "minats": "minutes", "methad": "method",
+    "phold": "fold", "phlaphi": "fluffy", "phlaffi": "fluffy", "prihited": "preheated", "prihit": "preheat",
+    "chek": "check", "mikschar": "mixture", "miksar": "mixture", "miksi": "mixie", "graindar": "grinder",
+    "mikrowev": "microwave", "maikrowev": "microwave", "tre": "tray",
+    "kukar": "cooker", "prashar kukar": "pressure cooker", "presar kukar": "pressure cooker",
+    "kream": "cream", "krim": "cream", "kastard": "custard", "chokalet": "chocolate", "chaklet": "chocolate",
+    "koko": "cocoa", "chiz": "cheese", "batar milk": "buttermilk", "sos": "sauce", "ketchap": "ketchup", "bred": "bread", "mayonez": "mayonnaise", "yist": "yeast",
+    "temparechar": "temperature", "digri": "degree", "digris": "degrees", "midiyam": "medium",
+}
+_LOAN = re.compile(r"\b(?:" + "|".join(sorted((re.escape(k) for k in LOANWORDS), key=len, reverse=True))
+                   + r")\b", re.I)
+
+
 def _common(w: str) -> str:
     return COMMON.get(w, w)
 
 
 def to_roman(text: str) -> str:
     """Convert the Devanagari words in text; leave English and Roman words as they are."""
+    text = unicodedata.normalize("NFD", text)  # "ड़" as one letter -> "ड" + nukta, which _word knows
     out = re.sub(r"[\u0900-\u0963\u0966-\u097f]+", lambda m: _common(_word(m.group(0))), text)
+    out = unicodedata.normalize("NFC", out)
+    out = _LOAN.sub(lambda m: LOANWORDS[m.group(0).lower()], out)
+    out = re.sub(r"\b([a-z]{4,})\1\b", r"\1 \1", out)  # "थोड़ाथोड़ा" said as one word -> "thoda thoda"
     out = out.replace("।", ".").replace("॥", ".")
     return re.sub(r"\s+([.,!?])", r"\1", out)

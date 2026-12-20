@@ -756,3 +756,26 @@ def test_punctuate_only_long_cooking_lines():
     assert out.count(".") == 2 and "bhuno jab tak khushboo na aaye." in out
     assert "phir se chalao" in kitchen.punctuate("thoda sa namak daalo aur phir se chalao jab tak gaadha na "
                                                  "ho jaye phir gas band kar do aur garam paroso")
+
+
+def test_english_heavy_transcribe_note_eggless_cake():
+    """A real family note (Amazon Transcribe en-IN + hi-IN): English ingredient list, Hindi method in Hindi letters,
+    English kitchen words written in Hindi letters ("beking paudar", "owan", "tuthpik")."""
+    from andaaz.translit import to_roman
+    raw = (Path(__file__).parent / "data" / "eggless_cake_transcribe.txt").read_text(encoding="utf-8")
+    text = kitchen.punctuate(to_roman(raw))
+    assert "baking powder" in text and "oven" in text and "toothpick" in text and "thoda thoda" in text
+    r = kitchen.draft(text)
+    assert r.title == "Eggless Cake"
+    q = {i.name: i.quantity for i in r.ingredients}
+    assert q["Refined flour"] == "1 1/2 cup" and q["Baking soda"] == "1/4 tsp" and q["Milk"] == "1/2 cup"
+    assert q["Milk powder"].startswith("1 cup") and q["Vanilla essence"] == "8 to 10 drops" and "Sugar" not in q
+    assert not any(s.instruction.lower().startswith("ingredients") for s in r.steps)
+    assert any("25 minute" in s.instruction and s.time_hint == "25 min" for s in r.steps)
+    assert len(r.steps) >= 7
+
+
+def test_food_said_alone_and_inside_a_longer_name():
+    assert kitchen.keys_in("1 cup milk powder aur 1/2 cup milk", kitchen.FOODS) == ["milk powder", "doodh"]
+    assert kitchen.dish_in("cake tin mein dal kar bake karo, cake taiyar") == "cake"
+    assert kitchen.dish_in("aaj arhar dal banayenge, dal ko dho lo") == "dal"
