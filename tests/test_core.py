@@ -1250,12 +1250,13 @@ def test_unknown_time_is_not_shown_as_ask_her():
     assert "about 40 min" in header_html(r) and "about 40 min" in to_whatsapp(r)
 
 
-def test_full_logo_on_home_and_in_readme():
+def test_full_logo_in_readme_and_the_gradient_card_on_home():
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent
-    lock = (root / "andaaz" / "lockup.svg").read_text(encoding="utf-8")
+    lock = (root / "docs" / "images" / "andaaz-se-logo.svg").read_text(encoding="utf-8")
     assert "Andaaz Se" in lock and "Boli se, Recipe tak" in lock and "<script" not in lock
     assert "#b5400f" in (root / "andaaz" / "logo.svg").read_text(encoding="utf-8")  # flat rust, no gradient
-    assert "{LOCKUP_SVG}" in (root / "app.py").read_text(encoding="utf-8")
+    app = (root / "app.py").read_text(encoding="utf-8")
+    assert "LOCKUP_SVG" not in app and '<div class="welcome">' in app  # the home card stays the warm gradient one
     assert "docs/images/andaaz-se-logo.png" in (root / "README.md").read_text(encoding="utf-8")
     assert (root / "docs" / "images" / "andaaz-se-logo.png").read_bytes()[:4] == b"\x89PNG"
