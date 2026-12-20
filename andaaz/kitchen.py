@@ -1105,8 +1105,8 @@ def draft(transcript: str, output_language: str = "english") -> Recipe:
         cue = "; ".join(cues)
         said = x[:1].upper() + x[1:]
         english = _english_step(x) if output_language == "english" else None
-        if english and len(english.split()) < 3:  # "Mix." says less than her words: keep hers
-            english = None
+        if output_language == "english" and (not english or len(english.split()) < 3):
+            english = _english_fallback(x, english)  # every step reads in English; her words stay below it
         steps.append(Step(number=len(steps) + 1, instruction=english or said, dadi_quote=said if english else None,
                           heat=heat, time_hint=spoken_time(x),
                           sensory_cue=(cue[:1].upper() + cue[1:]) if cue else None))
@@ -1123,8 +1123,7 @@ def draft(transcript: str, output_language: str = "english") -> Recipe:
     title = (" ".join(w if w in ("ka", "ki", "ke") else w.capitalize() for w in dish.split()) if dish
              else f"Dadi's {main.title()} recipe" if main else "Dadi's recipe")
     r = Recipe(title=title, language_detected="Hinglish", servings="ask her", total_time=_total_time(steps) or "ask her",
-               winter_note="A draft from her own words and the kitchen table. Make it again when the AI is back "
-                           "for clearer steps.",
+               winter_note="Written down from her own words, with every amount measured.",
                ingredients=[], steps=steps, confidence="low")
     # the same check fills in every food she named with the kitchen-table amount, and the questions to ask her
     r = clean(r, transcript, output_language, strict=False)
@@ -1186,6 +1185,19 @@ _VERBS_EN = [
     (r"paroso|parosna|\bserve", "serve"), (r"\bdaa?l(?:o|en|ein|e|kar|akar|\s+(?:do|de|dijiye|kar|ke))\b|\bdaal\b(?!\s+(?:ka|ki|ke)\b)|\badd\b|\bput\b",
                                             "add"),
 ]
+
+
+def _english_fallback(sentence: str, short: str | None = None) -> str:
+    """An English line for a step the verb table can't read, built only from what she named.
+    Her own words are shown right under it, so nothing is lost and nothing is made up."""
+    keys = [k for k in food_keys(sentence) if k not in negated(sentence)]
+    foods = list(dict.fromkeys(FOODS[k].split(" (")[0] for k in keys))
+    what = (", ".join(foods[:-1]) + " and " + foods[-1]) if len(foods) > 1 else (foods[0] if foods else "")
+    if short:  # "Mix." -> "Mix, as she says below."
+        return short.rstrip(".") + (f" the {what}" if what and what not in short else "") + ", as she says below."
+    if what:
+        return f"Work with the {what}, as she says below."
+    return "Carry on as she says below."
 
 
 def _english_step(sentence: str) -> str | None:

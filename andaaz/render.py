@@ -109,23 +109,25 @@ def card_document(r: Recipe) -> str:
 
 
 def decoder_html(transcript: str) -> str:
-    """Her words with every vague amount, time and 'ready when' cue highlighted and explained."""
+    """Her words with every vague amount, time and 'ready when' cue marked, and a quiet list of what each means."""
     from .kitchen import decode
     spans = decode(transcript)
-    parts, pos = [], 0
-    icon = {"amount": "📏", "heat": "🔥", "time": "⏱", "cue": "👀"}
-    for s in spans:
+    kind_name = {"amount": "Amount", "heat": "Flame", "time": "Time", "cue": "Ready when"}
+    parts, rows, pos = [], [], 0
+    for n, s in enumerate(spans, 1):
         parts.append(_e(transcript[pos:s.start]))
-        parts.append(f'<mark class="d{s.kind}">{_e(transcript[s.start:s.end])}'
-                     f'<span class="dec">{icon[s.kind]} {_e(s.label)}</span></mark>')
+        parts.append(f'<mark class="d{s.kind}">{_e(transcript[s.start:s.end])}<sup>{n}</sup></mark>')
+        rows.append(f'<div class="drow"><span class="dn">{n}</span>'
+                    f'<span class="dsaid">"{_e(transcript[s.start:s.end])}"</span>'
+                    f'<span class="dmeans">{_e(s.label)}</span>'
+                    f'<span class="dkind k{s.kind}">{kind_name[s.kind]}</span></div>')
         pos = s.end
     parts.append(_e(transcript[pos:]))
-    n = {k: sum(s.kind == k for s in spans) for k in icon}
+    c = {k: sum(s.kind == k for s in spans) for k in kind_name}
+    summary = (f'{c["amount"]} amount{"s" * (c["amount"] != 1)} · {c["time"]} time{"s" * (c["time"] != 1)} · '
+               f'{c["heat"]} flame setting{"s" * (c["heat"] != 1)} · {c["cue"]} ready-when cue{"s" * (c["cue"] != 1)}')
     return (
-        '<div class="card decoder"><p class="meta" style="margin-top:0">'
-        f'<mark class="damount">📏 {n["amount"]} amount{"s" * (n["amount"] != 1)}</mark> &nbsp; '
-        f'<mark class="dtime">⏱ {n["time"]} time{"s" * (n["time"] != 1)}</mark>'
-        f' &nbsp; <mark class="dheat">🔥 {n["heat"]} flame setting{"s" * (n["heat"] != 1)}</mark>'
-        f' &nbsp; <mark class="dcue">👀 {n["cue"]} ready-when cue{"s" * (n["cue"] != 1)}</mark></p>'
-        f'<p class="said-text">{"".join(parts)}</p></div>'
+        f'<div class="card decoder"><p class="dsum">{_e(summary)}</p>'
+        f'<p class="said-text">{"".join(parts)}</p>'
+        + (f'<div class="dlist">{"".join(rows)}</div>' if rows else "") + "</div>"
     )

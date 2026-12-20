@@ -4,3 +4,5 @@ av>=11
 numpy
 streamlit>=1.45
 pydantic>=2
+fpdf2>=2.8
+uharfbuzz>=0.40
