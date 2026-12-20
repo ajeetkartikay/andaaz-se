@@ -14,15 +14,41 @@ recipe anyone can follow.
 deployed with one CloudFormation template. Open it on a phone: it's built like an app. Our new AWS account is still in verification with a small daily Bedrock
 quota: when it runs out, the app gives a clearly labelled **kitchen-table draft** in seconds instead of an error.)
 
-Every winter or any festival, someone in the family (a mother, a nani, a dadi, a chacha) makes gajar ka halwa the way they always have: "thoda sa ghee",
-"ek mutthi kaju", "jab tak ghee kinare chhod de". None of it is written down. When a grandchild in a
-hostel or a new city tries to make it on their first winter away from home, they can't.
+### Idea and impact: winter is when the family's recipes come out
 
-Andaaz Se turns a voice note of their cooking, in Hindi, Hinglish or English, into a clear recipe that keeps
-the cook's voice: real quantities for their "andaaz", the cues that tell you when it's ready, and the questions to
-ask the cook before you start. **The numbers come from a kitchen table, not from the AI.**
+Winter is when Indian families gather: gajar ka halwa on the first cold night, gulab jamun and laddoos for
+Lohri, Christmas and the wedding season, sarson ka saag with makki ki roti. It's also the one time of year
+when the person who really knows these recipes is in the kitchen, cooking them the way they always have:
+"thoda sa ghee", "ek mutthi kaju", "jab tak ghee kinare chhod de". None of it is written down. When a
+grandchild in a hostel or a new city tries to make it on their first winter away from home, they can't.
 
-Built for **AWS Winter Hacks 2026** on **Strands Agents** (AWS's open-source agent SDK).
+**Andaaz Se is for that family.** Record anyone cooking this season (a mother, a nani, a dadi, a chacha), in
+Hindi, Hinglish or English, and get a clear recipe that keeps the cook's voice: real quantities for their
+"andaaz", the cues that tell you when it's ready, and the questions to ask before you start. Then share it on
+WhatsApp with the whole family, so the recipe outlives the winter. **The numbers come from a kitchen table,
+not from the AI.**
+
+### Built on AWS
+
+**Strands Agents** (AWS's open-source agent SDK) runs the recipe agent on **Amazon Bedrock**, with a tool
+that looks up every vague amount. **Amazon Transcribe** hears Hindi and English in the same sentence,
+**Amazon Polly** reads the steps aloud, **Amazon DynamoDB** keeps the family cookbook, **Amazon S3** holds
+voice notes for 7 days, and **one CloudFormation template** deploys it all on **Amazon EC2**. It also runs fully
+on a laptop (Whisper + Strands Agents with Ollama), which the judges score with the same care.
+
+### Design and usability
+
+It's built like a phone app: record or upload a WhatsApp voice note, tap **Listen**, fix any word, tap
+**Make the recipe**. Then four tabs: **Ingredients**, **Steps** (with **Read all steps aloud**), **Ask** (up to 3
+questions for the cook) and **Decoder**. English, Hinglish or हिंदी in one tap, dark mode for the kitchen at night.
+
+### Execution
+
+It works end to end, live on AWS, on real family recordings (an eggless cake from a teammate's mother, a
+grandmother's gulab jamun), and 100 automated tests run on every push. See [the AI in action](#see-the-ai-in-action)
+below.
+
+Built for **AWS Winter Hacks 2026**.
 
 ![Andaaz Se on a phone: home, the Ingredients tab, the Steps tab with read-aloud, and dark mode](docs/images/app-screens.png)
 
