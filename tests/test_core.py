@@ -977,3 +977,13 @@ def test_card_hides_unknown_servings_and_stacks_amounts():
     assert "1-2 tbsp" in html and "<br>+ 3 to 4½ tbsp" in html                    # one amount per line
     assert "she spoke Hinglish" in html
     assert "English letters" in LANG_HINT["hinglish"] and "Hindi letters" in LANG_HINT["hindi"]
+
+
+def test_typed_note_without_full_stops_and_ingredient_named_like_the_dish():
+    t = ("Pehle ek glass doodh garam karo usme do chammach chai patti daalo thoda sa adrak kut ke daalo "
+         "jab rang gahra ho jaye tab cheeni daalo 5 minute ubaalo")
+    for lang in ("english", "hinglish"):
+        r = kitchen.draft(t, lang)
+        assert len(r.steps) == 5, lang
+        assert any("chai patti" in (i.name + " " + (i.local_name or "")).lower() for i in r.ingredients), lang
+    assert any("चाय" in i.name for i in kitchen.draft(t, "hindi").ingredients)

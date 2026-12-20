@@ -923,7 +923,8 @@ def clean(recipe: Recipe, transcript: str, output_language: str = "english", ref
     main = main_food(transcript)
     kept = [i for i in kept if not (title_words and set(_words(i.name).split()) <= title_words | {"recipe"}
                                     and main not in food_keys(i.name))
-            and not (dish and dish in i.name.lower())]
+            and not (dish and set(_words(re.sub(r"\s*\([^)]*\)", "", i.name)).split()) <= set(dish.split()))]
+    # (only when the name IS the dish: "chai patti" is an ingredient of chai, "Gulab Jamun" isn't of gulab jamun)
     for ing in kept:
         if not _SANE_QTY.search(ing.quantity):
             ing.quantity, ing.is_estimate = "ask her", True
@@ -1094,7 +1095,7 @@ def draft(transcript: str, output_language: str = "english") -> Recipe:
     order, with the flame, time and 'ready when' read from her words. Rough, but nothing in it is made up.
     """
     from .schema import Step
-    text, _ = focus(transcript, 400)
+    text, _ = focus(punctuate(transcript), 400)  # typed notes often have no full stops either
     sentences = [x.strip() for x in re.split(r"(?<=[.!?।])\s+|\n+", text) if x.strip()]
     # A garbled scrap ("Uske sath Big m.") belongs to the sentence after it: join, don't drop
     joined: list[str] = []
