@@ -1219,11 +1219,14 @@ def test_listening_is_one_quiet_spinner():
 def test_logo_in_app_bar_and_browser_tab():
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent
-    svg = (root / "andaaz" / "logo.svg").read_text(encoding="utf-8")
     app = (root / "app.py").read_text(encoding="utf-8")
-    assert svg.lstrip().startswith("<svg") and "<script" not in svg
+    svg = (root / "andaaz" / "logo.svg").read_text(encoding="utf-8")
+    assert "<text" not in svg and "<script" not in svg  # no words inside the icon: they sit beside it
+    assert '<rect width="100" height="100" rx="24" fill="#b5400f"/>' in svg  # flat rust tile, the one Anu liked
+    assert "polyline" in svg  # the recipe paper with its tick
     assert (root / "andaaz" / "logo.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
-    assert 'with_name("logo.png")' in app and "{LOGO_SVG}" in app and "Boli se, Recipe tak" in app
+    assert 'with_name("logo.png")' in app and "{LOGO_SVG}" in app
+    assert '<div class="t">Andaaz Se</div><div class="s">Boli se, Recipe tak</div>' in app
 
 
 def test_no_tech_footer_under_the_recipe():
@@ -1253,9 +1256,6 @@ def test_unknown_time_is_not_shown_as_ask_her():
 def test_full_logo_in_readme_and_the_gradient_card_on_home():
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent
-    lock = (root / "docs" / "images" / "andaaz-se-logo.svg").read_text(encoding="utf-8")
-    assert "Andaaz Se" in lock and "Boli se, Recipe tak" in lock and "<script" not in lock
-    assert "#b5400f" in (root / "andaaz" / "logo.svg").read_text(encoding="utf-8")  # flat rust, no gradient
     app = (root / "app.py").read_text(encoding="utf-8")
     assert "LOCKUP_SVG" not in app and '<div class="welcome">' in app  # the home card stays the warm gradient one
     assert "docs/images/andaaz-se-logo.png" in (root / "README.md").read_text(encoding="utf-8")

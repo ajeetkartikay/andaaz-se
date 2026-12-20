@@ -16,9 +16,8 @@ header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecor
 .appbar { position: sticky; top: 0; z-index: 50; margin: 0 -1.2rem .6rem; padding: 1rem 1.2rem .8rem;
   background: rgba(255,250,244,.92); backdrop-filter: blur(10px); border-bottom: 1px solid #f1e2d3;
   display:flex; align-items:center; gap:.6rem; }
-.appbar .logo { width:38px; height:38px; border-radius:12px; flex:none;
-  display:grid; place-items:center; box-shadow:0 4px 10px rgba(184,67,47,.35); }
-.appbar .logo svg { width:38px; height:38px; display:block; }
+.appbar .mark { flex:none; display:block; line-height:0; }
+.appbar .mark svg { height:40px; width:40px; display:block; border-radius:12px; box-shadow:0 4px 10px rgba(181,64,15,.35); }
 .appbar .t { font-weight:800; font-size:1.15rem; color:#3b2a22; line-height:1.1; }
 .appbar .s { font-size:.75rem; color:#9a7b69; }
 .appbar .chip { margin-left:auto; font-size:.68rem; padding:.2rem .55rem; border-radius:999px;
