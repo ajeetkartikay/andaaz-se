@@ -179,3 +179,10 @@ button p { white-space: pre-line; line-height: 1.15; }
   .welcome p { font-size: .84rem; }
   .welcome .big-emoji { font-size: 3.8rem; }
 }
+
+/* Devanagari has marks above the line (हिंदी's ि and ं): give labels room so they aren't cut off */
+[data-testid="stButtonGroup"] button[data-variant="segmented_control"] p,
+[data-testid="stButtonGroup"] button[data-variant="segmented_control"] span,
+[data-testid="stButtonGroup"] button[data-variant="segmented_control"] div,
+[data-testid="stTabs"] [role="tab"] p, .st-key-bottomnav button p {
+  line-height: 1.6 !important; overflow: visible !important; padding-top: 1px; }

@@ -1152,3 +1152,8 @@ def test_questions_name_the_food_plainly_in_the_recipe_language():
     assert "तेल (1/2 कप) कब डालना है?" in q["hindi"]
     assert any(x.startswith('पिसी चीनी "1 cup"') for x in q["hindi"])            # the whole name, not "पिसी"
     assert not any("matlab" in x for x in q["hindi"] + q["english"])
+
+
+def test_devanagari_labels_have_room():
+    css = (Path(__file__).parent.parent / "andaaz" / "app.css").read_text(encoding="utf-8")
+    assert "line-height: 1.6 !important; overflow: visible !important" in css
