@@ -8,6 +8,7 @@ We keep the recipe and her transcript (the decoder and the Ask-dadi loop need it
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -46,9 +47,15 @@ def new_id() -> str:
     return secrets.token_urlsafe(6)  # 8 characters, hard to guess
 
 
+def same_id(recipe: Recipe, transcript: str) -> str:
+    """The same voice note and title always get the same id, so saving twice never makes two cards."""
+    h = hashlib.sha256(f"{recipe.title.strip().lower()}\n{transcript.strip()}".encode("utf-8")).hexdigest()
+    return "r" + h[:11]
+
+
 def save(recipe: Recipe, transcript: str, model: str = "", recipe_id: str | None = None) -> str:
     """Save (or update) a recipe. Returns its id."""
-    rid = recipe_id if recipe_id and _ID.match(recipe_id) else new_id()
+    rid = recipe_id if recipe_id and _ID.match(recipe_id) else same_id(recipe, transcript)
     item = {"id": rid, "title": recipe.title[:200], "created": int(time.time()),
             "recipe": recipe.model_dump_json(), "transcript": transcript[:20000], "model": model[:100]}
     if backend() == "dynamodb":
@@ -96,7 +103,14 @@ def recent(limit: int = 20) -> list[Entry]:
                 except (ValueError, KeyError):
                     continue
     items.sort(key=lambda i: int(i.get("created", 0)), reverse=True)
-    return [Entry(id=i["id"], title=i.get("title", ""), created=int(i.get("created", 0))) for i in items[:limit]]
+    seen, unique = set(), []
+    for i in items:  # older copies of the same recipe (saved twice before) show once: the newest
+        t = " ".join(str(i.get("title", "")).lower().split())
+        if t in seen:
+            continue
+        seen.add(t)
+        unique.append(i)
+    return [Entry(id=i["id"], title=i.get("title", ""), created=int(i.get("created", 0))) for i in unique[:limit]]
 
 
 def share_url(recipe_id: str, base: str | None = None) -> str:

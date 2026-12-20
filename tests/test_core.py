@@ -1192,3 +1192,18 @@ def test_dark_mode_is_one_tap_in_the_bottom_bar():
     app = (root / "app.py").read_text(encoding="utf-8")
     assert ".stApp" in css and "background" in css
     assert 'key="nav_dark"' in app and "DARK_CSS" in app and '"dark": False' in app
+
+
+def test_cookbook_never_shows_the_same_recipe_twice(tmp_path, monkeypatch):
+    import json as _json
+    from andaaz import cookbook
+    monkeypatch.setattr(cookbook, "LOCAL_DIR", tmp_path)
+    monkeypatch.setattr(cookbook.settings, "table", "")
+    r, _ = mock_recipe()
+    a = cookbook.save(r, "same voice note")
+    b = cookbook.save(r, "same voice note")          # Save again in a new visit: no second card
+    assert a == b and len(list(tmp_path.glob("*.json"))) == 1
+    # an old duplicate saved before this fix (different id, same title) shows once: the newest
+    (tmp_path / "oldcopy1.json").write_text(_json.dumps({"id": "oldcopy1", "title": r.title.upper(), "created": 1}),
+                                            encoding="utf-8")
+    assert [e.id for e in cookbook.recent()] == [a]
