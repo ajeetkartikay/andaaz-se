@@ -93,10 +93,16 @@ def _serves(r: Recipe) -> str:
     return "" if r.servings.strip().lower() in ("ask her", "-", "", "unknown") else f"🍽 Serves {_e(r.servings)} &nbsp;·&nbsp; "
 
 
-def card_html(r: Recipe, quotes: bool = False) -> str:
-    """The recipe card. The cook's own words under each step only when asked for (quotes=True):
-    the steps alone read cleaner, and the Decoder tab has everything they said."""
+def header_html(r: Recipe) -> str:
+    """Title, note and the one-line facts."""
     est = sum(i.is_estimate for i in r.ingredients)
+    return (f'<div class="card"><h2 style="margin-top:0">{_e(r.title)}</h2>'
+            f'<p class="winter">{_e(r.winter_note)}</p>'
+            f'<p class="meta">{_serves(r)}⏱ {_e(r.total_time)} &nbsp;·&nbsp; '
+            f'🗣 spoken in {_e(r.language_detected)} &nbsp;·&nbsp; {est} amounts estimated</p></div>')
+
+
+def ingredients_html(r: Recipe) -> str:
     ings = "".join(
         f'<div class="ing"><div>{_e(i.name)}{_local(i)}'
         + (f'<br><span class="said">said "{_e(i.original_phrase)}"'
@@ -106,6 +112,12 @@ def card_html(r: Recipe, quotes: bool = False) -> str:
         + f'</div><div class="q">{_qty_html(i.quantity)}'
         + ('<span class="badge">estimate</span>' if i.is_estimate else "") + "</div></div>"
         for i in r.ingredients)
+    return f'<div class="card"><h3 style="margin-top:0">Ingredients</h3>{ings}</div>'
+
+
+def steps_html(r: Recipe, quotes: bool = False) -> str:
+    """All the steps together. The cook's own words under each step only when asked for (quotes=True):
+    the steps alone read cleaner, and the Decoder tab has everything they said."""
     steps = "".join(
         f'<div class="step"><span class="n">{s.number}</span>{_e(s.instruction)}'
         + (f' <span class="meta">· {_e(HEAT[s.heat])}</span>' if HEAT.get(s.heat) else "")
@@ -114,21 +126,19 @@ def card_html(r: Recipe, quotes: bool = False) -> str:
         + (f'<div class="quote">🗣️ "{_e(s.dadi_quote)}"</div>' if s.dadi_quote and (quotes or _needs_words(s.instruction)) else "")
         + ('<div class="unclear">⚠️ This part wasn\'t clear in the recording. See the questions below.</div>' if s.unclear else "")
         + "</div>" for s in r.steps)
-    tips = ("".join(f"<p>💛 {_e(t)}</p>" for t in r.dadi_tips))
     # a food in the list that no step uses: say so right under the steps, not only in the Ask tab
     unused = [q.question for q in r.questions_for_cook if q.why.startswith("It's in the list, but no step")]
     if unused:
         steps += ('<div class="unclear">⚠️ ' + "<br>⚠️ ".join(_e(q) for q in unused)
                   + " It wasn't said. Ask the cook before you start.</div>")
-    return (
-        f'<div class="card"><h2 style="margin-top:0">{_e(r.title)}</h2>'
-        f'<p class="winter">{_e(r.winter_note)}</p>'
-        f'<p class="meta">{_serves(r)}⏱ {_e(r.total_time)} &nbsp;·&nbsp; '
-        f'🗣 spoken in {_e(r.language_detected)} &nbsp;·&nbsp; {est} amounts estimated</p></div>'
-        f'<div class="card"><h3 style="margin-top:0">Ingredients</h3>{ings}</div>'
-        f'<div class="card"><h3 style="margin-top:0">Steps</h3>{steps}</div>'
-        + (f'<div class="card"><h3 style="margin-top:0">Cook\'s secrets</h3>{tips}</div>' if tips else "")
-    )
+    tips = "".join(f"<p>💛 {_e(t)}</p>" for t in r.dadi_tips)
+    return (f'<div class="card"><h3 style="margin-top:0">Steps</h3>{steps}</div>'
+            + (f'<div class="card"><h3 style="margin-top:0">Cook\'s secrets</h3>{tips}</div>' if tips else ""))
+
+
+def card_html(r: Recipe, quotes: bool = False) -> str:
+    """The whole recipe card (shared page, printable page): header, ingredients, steps."""
+    return header_html(r) + ingredients_html(r) + steps_html(r, quotes)
 
 
 def _made_with() -> str:

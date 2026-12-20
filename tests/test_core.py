@@ -1096,7 +1096,7 @@ def test_cook_mode_can_read_each_step_by_itself():
     assert "if (true)" in speak_button_html("Step one.", autoplay=True)      # reads as soon as the step shows
     assert "if (false)" in speak_button_html("Step one.")                     # the button alone, as before
     app = (Path(__file__).parent.parent / "app.py").read_text(encoding="utf-8")
-    assert 'st.toggle("🔊 Read each step aloud", value=True' in app and "autoplay=True" in app
+    assert '"🔊 Read all steps aloud"' in app and "speak_all(scripts" in app and "autoplay=True" in app
 
 
 def test_read_aloud_says_amounts_like_a_person():
@@ -1120,7 +1120,7 @@ def test_her_words_only_when_asked_for():
     assert said not in to_markdown(r)
     assert recipe_pdf(r)[:4] == b"%PDF"
     app = (Path(__file__).parent.parent / "app.py").read_text(encoding="utf-8")
-    assert "Show the cook's own words" in app and "render._needs_words(s.instruction)" in app   # Cook mode: only when needed
+    assert "Show the cook's own words" in app
 
 
 def test_nobody_is_assumed_to_be_dadi():
@@ -1165,3 +1165,15 @@ def test_same_number_of_questions_in_every_language():
     for t in (kitchen.punctuate(to_roman(raw)), GAJAR):
         counts = {lang: len(kitchen.draft(t, lang).questions_for_cook) for lang in ("english", "hinglish", "hindi")}
         assert len(set(counts.values())) == 1 and max(counts.values()) <= kitchen.MAX_QUESTIONS, counts
+
+
+def test_ingredients_and_steps_are_two_different_tabs():
+    from andaaz.browser_voice import speak_button_html
+    from andaaz.render import card_html, header_html, ingredients_html, steps_html
+    r = kitchen.draft(GAJAR, "english")
+    assert card_html(r) == header_html(r) + ingredients_html(r) + steps_html(r)
+    assert "Wash and peel" not in ingredients_html(r) and "Ingredients" not in steps_html(r)
+    page = speak_button_html(["Step one. Wash.", "Step two. Grate."], label="🔊 Read all steps aloud")
+    assert "for (const text of texts)" in page and '"Step two. Grate."' in page        # read one after another
+    app = (Path(__file__).parent.parent / "app.py").read_text(encoding="utf-8")
+    assert 'st.tabs(["Ingredients", "Steps",' in app and "Next step" not in app

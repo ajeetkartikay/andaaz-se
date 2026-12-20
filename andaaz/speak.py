@@ -27,6 +27,11 @@ def speak(text: str, language: str = "hi-IN") -> bytes:
     return out["AudioStream"].read()
 
 
+def speak_all(texts: tuple[str, ...], language: str = "hi-IN") -> bytes:
+    """Every step, one after another, as one MP3 (MP3 frames play back to back when joined)."""
+    return b"".join(speak(t, language) for t in texts)
+
+
 _WORDS = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
           "seventeen eighteen nineteen twenty").split()
 

@@ -209,8 +209,9 @@ else:
     n_q = len(r.questions_for_cook)
     if ss.model.startswith("kitchen table"):
         st.markdown("<span class='draft-note'>Draft · written from the cook's own words</span>", unsafe_allow_html=True)
-    t_card, t_cook, t_ask, t_dec = st.tabs(["📖 Recipe", "👩‍🍳 Cook",
-                                            f"🙋 Ask · {n_q}" if n_q else "🙋 Ask ✓", "🔍 Decoder"])
+    # Ingredients first, then every step together (read aloud one after another): no tab repeats another
+    t_card, t_cook, t_ask, t_dec = st.tabs(["Ingredients", "Steps",
+                                            f"Ask · {n_q}" if n_q else "Ask ✓", "Decoder"])  # short: fits a phone
 
     with t_dec:
         st.markdown(render.decoder_html(ss.transcript), unsafe_allow_html=True)
@@ -237,61 +238,29 @@ else:
                            mime="application/pdf", use_container_width=True)
         a4.download_button("⬇️\nNotes", render.to_markdown(r), file_name=f"{slug}.md", key="act_notes",
                            use_container_width=True)
-        show_words = st.toggle("🗣️ Show the cook's own words under each step", value=False, key="show_words")
-        st.markdown(render.card_html(r, quotes=show_words), unsafe_allow_html=True)
+        st.markdown(render.header_html(r) + render.ingredients_html(r), unsafe_allow_html=True)
 
     with t_cook:
         if not r.steps:
             st.info("No steps yet.")
         else:
-            idx = min(ss.cook_step, len(r.steps) - 1)
-            s = r.steps[idx]
-            pct = int(100 * (idx + 1) / len(r.steps))
-            meta = " · ".join(x for x in [render.HEAT.get(s.heat, ""), f"⏱ {s.time_hint}" if s.time_hint else ""] if x)
-            st.markdown(
-                f'<div class="progress"><div style="width:{pct}%"></div></div>'
-                f'<div class="cook"><div class="of">Step {s.number} of {len(r.steps)}'
-                + (f" &nbsp;·&nbsp; {html.escape(meta)}" if meta else "") + "</div>"
-                f'<div class="big">{html.escape(s.instruction)}</div>'
-                + (f'<div class="cue" style="margin-left:0">👀 <b>Ready when:</b> {html.escape(s.sensory_cue)}</div>'
-                   if s.sensory_cue else "")
-                + (f'<div class="quote" style="margin-left:0">🗣️ "{html.escape(s.dadi_quote)}"</div>'
-                   if s.dadi_quote and render._needs_words(s.instruction) else "")
-                + "</div>", unsafe_allow_html=True)
-            # hands-free: each step is read out as soon as it shows (turn it off with the switch)
-            auto = st.toggle("🔊 Read each step aloud", value=True, key="auto_read")
-            script = step_script(s.number, s.instruction, s.sensory_cue, ss.out_lang)
+            scripts = tuple(step_script(s.number, s.instruction, s.sensory_cue, ss.out_lang) for s in r.steps)
             if speak_fn == "browser":
                 import streamlit.components.v1 as components
                 from andaaz.browser_voice import speak_button_html
-                components.html(speak_button_html(script, language=voice_language(ss.out_lang), autoplay=auto),
-                                height=48)
-            elif auto and speak_fn is not None:
-                try:
-                    st.audio(speak_fn(script, voice_language(ss.out_lang)), format="audio/mp3", autoplay=True)
-                except Exception as e:  # noqa: BLE001 - cooking goes on without the voice
-                    st.caption(f"Couldn't read aloud: {e}")
-            elif st.button("🔊 Read it aloud", use_container_width=True):
+                components.html(speak_button_html(list(scripts), label="🔊 Read all steps aloud",
+                                                  language=voice_language(ss.out_lang)), height=48)
+            elif st.button("🔊 Read all steps aloud", use_container_width=True, key="read_all"):
                 if speak_fn is None:
                     st.toast("Read-aloud needs AWS (off in demo mode).")
                 else:
-                    try:
-                        st.audio(speak_fn(script, voice_language(ss.out_lang)), format="audio/mp3", autoplay=True)
-                    except Exception as e:
+                    from andaaz.speak import speak_all
+                    try:  # one step after another, in one player
+                        st.audio(speak_all(scripts, voice_language(ss.out_lang)), format="audio/mp3", autoplay=True)
+                    except Exception as e:  # noqa: BLE001 - the steps are still there to read
                         st.error(f"Couldn't read aloud: {e}")
-            b1, b3 = st.columns([1, 1.4])
-            if b1.button("‹ Back", disabled=idx == 0, use_container_width=True):
-                ss.cook_step = idx - 1
-                st.rerun()
-            if idx < len(r.steps) - 1:
-                if b3.button("Next step ›", type="primary", use_container_width=True):
-                    ss.cook_step = idx + 1
-                    st.rerun()
-            else:
-                b3.button("🎉 Done!", type="primary", use_container_width=True, on_click=st.balloons)
-            with st.expander(f"🧺 Get these ready ({len(r.ingredients)})"):
-                for n, i in enumerate(r.ingredients):
-                    st.checkbox(f"{i.quantity} · {i.name}" + (" (approx)" if i.is_estimate else ""), key=f"have{n}")
+            show_words = st.toggle("🗣️ Show the cook's own words under each step", value=False, key="show_words")
+            st.markdown(render.steps_html(r, quotes=show_words), unsafe_allow_html=True)
 
     with t_ask:
         if n_q:
