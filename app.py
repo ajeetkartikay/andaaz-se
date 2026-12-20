@@ -95,56 +95,53 @@ mode_chip = "Demo" if settings.mock else "On this laptop" if settings.local else
 st.markdown(
     '<div class="appbar"><div class="logo">🥕</div>'
     '<div><div class="t">Andaaz Se</div><div class="s">Dadi ka andaaz, ab recipe mein</div></div>'
-    f'<div class="chip">● {mode_chip}</div></div>'
-    '<div class="dots">' + "".join(
-        f'<i class="{"on" if view == i else "done" if view > i else ""}"></i>' for i in (1, 2, 3)) + "</div>",
+    f'<div class="chip">● {mode_chip}</div></div>',
     unsafe_allow_html=True)
 
 if not settings.mock and not settings.local and not settings.bucket:
     st.error("Set ANDAAZ_BUCKET in your .env file first (see docs/AWS_SETUP.md).")
     st.stop()
 
+
+def load_sample() -> None:
+    from andaaz.mock import SAMPLE_TRANSCRIPT
+    reset()
+    ss.transcript, ss.lang, ss.view = SAMPLE_TRANSCRIPT, "typed", 2
+
+
 # ================= Screen 1: voice note =================
 if view == 1:
     st.markdown(
         '<div class="welcome"><div class="big-emoji">👵🏽</div>'
         "<h2>Dadi doesn't measure.<br>She just knows.</h2>"
-        "<p>Record her cooking. Get a recipe anyone can follow.</p></div>"
-        '<div class="dishes"><span>🥕 Gajar ka halwa</span><span>🟤 Pinni</span><span>⚪ Til ke laddoo</span>'
-        "<span>🥬 Sarson ka saag</span><span>🟡 Gond ke laddoo</span><span>☕ Masala chai</span></div>",
-        unsafe_allow_html=True)
+        "<p>Record her cooking. Get a recipe.</p></div>", unsafe_allow_html=True)
+    st.button("🥕  Try dadi's gajar ka halwa  ›", key="tile_sample", on_click=load_sample, use_container_width=True)
 
     tab_rec, tab_up, tab_text = st.tabs(["🎙️ Record", "📁 Upload", "⌨️ Type"])
     audio, name = None, None
     with tab_rec:
-        rec = st.audio_input("Keep the phone near the stove and let her talk while she cooks")
+        rec = st.audio_input("Record", label_visibility="collapsed")
         if rec:
             audio, name = rec.getvalue(), "recording.wav"
     with tab_up:
-        up = st.file_uploader("WhatsApp voice notes work too (.opus, .ogg, .m4a, .mp3, .wav)",
+        up = st.file_uploader("Upload", label_visibility="collapsed",
                               type=["mp3", "m4a", "mp4", "wav", "flac", "ogg", "opus", "amr", "webm"])
         if up:
             audio, name = up.getvalue(), up.name
     with tab_text:
-        typed = st.text_area("No audio? Type or paste what she said", height=140,
+        typed = st.text_area("Type", height=140, label_visibility="collapsed",
                              placeholder="Pehle gajar dho ke kaddukas kar le...")
-        c1, c2 = st.columns(2)
-        if c1.button("Use this text", type="primary", disabled=not typed.strip(), use_container_width=True):
+        if st.button("Use this text ›", type="primary", disabled=not typed.strip(), use_container_width=True):
             reset()
             from andaaz.translit import has_devanagari, to_roman
             text = typed.strip()
             ss.transcript, ss.lang = (to_roman(text), "typed") if has_devanagari(text) else (text, "typed")
             ss.view = 2
             st.rerun()
-        if c2.button("Try dadi's sample", use_container_width=True):
-            from andaaz.mock import SAMPLE_TRANSCRIPT
-            reset()
-            ss.transcript, ss.lang, ss.view = SAMPLE_TRANSCRIPT, "typed", 2
-            st.rerun()
 
-    lang = st.radio("She speaks in", ["auto", "hindi", "english"], horizontal=True,
-                    format_func={"auto": "Hindi + English", "hindi": "Mostly Hindi", "english": "Mostly English"}.get)
-    if st.button("🎧 Listen to her voice note", type="primary", disabled=audio is None and not settings.mock,
+    lang = st.segmented_control("She speaks", ["auto", "hindi", "english"], default="auto", key="speaks",
+                                format_func={"auto": "Hinglish", "hindi": "Hindi", "english": "English"}.get) or "auto"
+    if st.button("🎧 Listen", type="primary", disabled=audio is None and not settings.mock,
                  use_container_width=True):
         with st.status("Listening...", expanded=True) as status:
             try:
@@ -157,52 +154,43 @@ if view == 1:
                 status.update(label="Couldn't transcribe", state="error")
                 st.error(str(e))
 
-    try:
-        _book = cookbook.recent(20)
-    except Exception:  # noqa: BLE001 - the cookbook is optional; the app works without it
-        _book = []
-    if _book:
-        with st.expander(f"📚 Family cookbook ({len(_book)})", expanded=False):
-            st.caption("Every recipe the family has saved. Open one to cook it, ask dadi, or share it again.")
-            for e in _book:
-                if st.button(f"🍲 {e.title}", key=f"book_{e.id}", use_container_width=True):
-                    st.query_params["r"] = e.id
-                    st.rerun()
-
 # ================= Screen 2: read back and fix =================
 elif view == 2:
     st.button("‹ Back", type="tertiary", on_click=go, args=(1,))
-    heard_by = ("You typed this" if ss.lang == "typed" else
-                "Saved in the family cookbook" if ss.lang == "from the family cookbook" else
-                f"Whisper heard ({ss.lang})" if settings.local else f"Amazon Transcribe heard ({ss.lang})")
-    st.markdown('<div class="screen-h">Here\'s what we heard</div>'
-                f'<div class="screen-p">{html.escape(heard_by)}. Hinglish is hard for machines: '
-                "tap the text and fix any word it got wrong.</div>", unsafe_allow_html=True)
+    st.markdown('<div class="screen-h">What we heard</div>'
+                '<div class="screen-p">Tap to fix any wrong word.</div>', unsafe_allow_html=True)
     edited = st.text_area("Transcript", ss.transcript, height=260, label_visibility="collapsed")
-    out_lang = st.radio("Write the recipe in", ["english", "hinglish", "hindi"], horizontal=True,
-                        index=["english", "hinglish", "hindi"].index(ss.out_lang),
-                        format_func={"english": "English", "hinglish": "Hinglish", "hindi": "हिंदी"}.get)
+    out_lang = st.segmented_control("Recipe in", ["english", "hinglish", "hindi"], default=ss.out_lang,
+                                    key="out_lang_pick",
+                                    format_func={"english": "English", "hinglish": "Hinglish", "hindi": "हिंदी"}.get
+                                    ) or ss.out_lang
     if settings.local and len(ss.transcript.split()) > 600:
-        from andaaz.kitchen import focus
-        _kept, _ = focus(ss.transcript)
-        st.caption(f"ℹ️ Long voice note ({len(ss.transcript.split())} words). The laptop model reads the "
-                   f"{len(_kept.split())} words about cooking; the decoder and the checks still use all of it. "
-                   "For the best recipe, record one stage per voice note.")
+        st.caption("ℹ️ Long note: the laptop model reads only the cooking parts.")
     if out_lang == "hindi" and settings.local and any(x in settings.ollama_model for x in (":0.6b", ":1.7b", ":4b")):
-        st.caption("ℹ️ Writing in Devanagari needs a bigger model. With a small laptop model, "
-                   "English or Hinglish reads better (AWS mode handles Hindi well).")
-    if st.button("✨ Turn it into a recipe", type="primary", use_container_width=True):
+        st.caption("ℹ️ Small laptop model: English or Hinglish reads better.")
+    if st.button("✨ Make the recipe", type="primary", use_container_width=True):
         ss.transcript, ss.out_lang = edited, out_lang
-        with st.spinner("Writing it down, and turning every 'thoda sa' into something you can measure..."
-                        + (" (a local model can take a few minutes)" if settings.local else "")):
+        with st.spinner("Turning every 'thoda sa' into a real measure..."):
             try:
                 ss.recipe, ss.model = make_recipe_fn(edited, output_language=out_lang)
                 ss.cook_step, ss.have, ss.view = 0, set(), 3
                 st.rerun()
             except Exception as e:
                 st.error(str(e))
-    if ss.recipe:
-        st.button("See the last recipe ›", type="tertiary", on_click=go, args=(3,))
+
+# ================= Screen 4: family cookbook =================
+elif view == 4:
+    st.markdown('<div class="screen-h">Family cookbook</div>', unsafe_allow_html=True)
+    try:
+        _book = cookbook.recent(20)
+    except Exception:  # noqa: BLE001 - the cookbook is optional; the app works without it
+        _book = []
+    if not _book:
+        st.markdown('<div class="empty">📚<br>No saved recipes yet.</div>', unsafe_allow_html=True)
+    for e in _book:
+        if st.button(f"🍲  {e.title}  ›", key=f"book_{e.id}", use_container_width=True):
+            st.query_params["r"] = e.id
+            st.rerun()
 
 # ================= Screen 3: recipe =================
 else:
@@ -210,39 +198,33 @@ else:
     st.button("‹ Edit what we heard", type="tertiary", on_click=go, args=(2,))
     n_q = len(r.questions_for_cook)
     if ss.model.startswith("kitchen table"):
-        st.info("🧂 **Kitchen-table draft.** The AI model isn't available right now (this new AWS account is still in verification, with a small daily AI limit), so this draft is "
-                "built only from her own sentences and the kitchen table: every amount is real, nothing is made up. "
-                "Try **Turn it into a recipe** again later for clearer steps.")
+        st.info("🧂 Kitchen-table draft: only her words and real measures, no AI. Try again later for clearer steps.")
     t_card, t_cook, t_ask, t_dec = st.tabs(["📖 Recipe", "👩‍🍳 Cook",
                                             f"🙋 Ask · {n_q}" if n_q else "🙋 Ask ✓", "🔍 Decoder"])
 
     with t_dec:
-        st.caption("Her own words, with every 'thoda sa', every time and every 'jab tak…' turned into something "
-                   "a first-timer can measure. The numbers come from a fixed kitchen table, not from the AI.")
         st.markdown(render.decoder_html(ss.transcript), unsafe_allow_html=True)
 
     with t_card:
-        st.markdown(render.card_html(r), unsafe_allow_html=True)
         slug = "".join(ch if ch.isalnum() else "-" for ch in r.title.lower()).strip("-") or "recipe"
-        save_label = "📚 Save changes to the family cookbook" if ss.saved_id else "📚 Save to the family cookbook"
-        if st.button(save_label, use_container_width=True, type="primary" if not ss.saved_id else "secondary"):
+        a1, a2, a3, a4 = st.columns(4)
+        if a1.button("📚\nSave" if not ss.saved_id else "✅\nSaved", key="act_save", use_container_width=True):
             try:
                 ss.saved_id = cookbook.save(r, ss.transcript, ss.model, recipe_id=ss.saved_id)
                 st.query_params["r"] = ss.opened_id = ss.saved_id
                 st.toast("Saved to the family cookbook 📚")
             except Exception as e:  # noqa: BLE001
                 st.error(f"Couldn't save: {e}")
-        if ss.saved_id:
-            st.caption("🔗 Family link: anyone with this link can open this recipe, cook it and ask dadi.")
-            st.code(cookbook.share_url(ss.saved_id, _base_url()), language=None)
-        with st.popover("📤 Share on WhatsApp", use_container_width=True):
-            st.caption("Copy and paste into the family group")
+        with a2.popover("📤\nShare", use_container_width=True):
             st.code(render.to_whatsapp(r) + (f"\n\n{cookbook.share_url(ss.saved_id, _base_url())}"
                                              if ss.saved_id else ""), language=None)
-        c1, c2 = st.columns(2)
-        c1.download_button("🖨️ Print card", render.card_document(r), file_name=f"{slug}.html",
-                           mime="text/html", use_container_width=True, help="Open it and print, or save as PDF")
-        c2.download_button("⬇️ Save notes", render.to_markdown(r), file_name=f"{slug}.md", use_container_width=True)
+        a3.download_button("🖨️\nPrint", render.card_document(r), file_name=f"{slug}.html", key="act_print",
+                           mime="text/html", use_container_width=True)
+        a4.download_button("⬇️\nNotes", render.to_markdown(r), file_name=f"{slug}.md", key="act_notes",
+                           use_container_width=True)
+        if ss.saved_id:
+            st.code(cookbook.share_url(ss.saved_id, _base_url()), language=None)
+        st.markdown(render.card_html(r), unsafe_allow_html=True)
 
     with t_cook:
         if not r.steps:
@@ -268,7 +250,7 @@ else:
                 components.html(speak_button_html(step_script(s.number, s.instruction, s.sensory_cue)), height=48)
             elif st.button("🔊 Read it aloud", use_container_width=True):
                 if speak_fn is None:
-                    st.toast("Read-aloud uses Amazon Polly, so it needs AWS (off in demo mode).")
+                    st.toast("Read-aloud needs AWS (off in demo mode).")
                 else:
                     try:
                         st.audio(speak_fn(step_script(s.number, s.instruction, s.sensory_cue)),
@@ -291,13 +273,12 @@ else:
 
     with t_ask:
         if n_q:
-            st.markdown('<div class="screen-p">A first-timer could get stuck here. Call her, type her answers, '
-                        "and the recipe updates with her real amounts.</div>", unsafe_allow_html=True)
+            st.markdown('<div class="screen-p">Call dadi, type her answers, the recipe updates.</div>',
+                        unsafe_allow_html=True)
             with st.form("ask_dadi"):
                 answers = {q.question: st.text_input(q.question, help=q.why, key=f"q{n}")
                            for n, q in enumerate(r.questions_for_cook)}
-                if st.form_submit_button("Update the recipe with her answers", type="primary",
-                                         use_container_width=True):
+                if st.form_submit_button("Update recipe", type="primary", use_container_width=True):
                     if any(a.strip() for a in answers.values()):
                         with st.spinner("Updating..."):
                             try:
@@ -309,20 +290,34 @@ else:
                     else:
                         st.warning("Type at least one answer first.")
         else:
-            st.success("No open questions. This recipe is ready to cook! 🎉")
-
-    if st.button("＋ Start a new recipe", use_container_width=True):
-        reset()
-        st.query_params.clear()
-        ss.opened_id = None
-        st.rerun()
+            st.success("Ready to cook! 🎉")
 
     from andaaz.kitchen import DRAFT_MODEL
-    heard = "Whisper (on this laptop)" if settings.local else "Amazon Transcribe"
+    heard = "Whisper" if settings.local else "Amazon Transcribe"
     if ss.model == DRAFT_MODEL:
-        made = f"Made with {heard} + the Andaaz kitchen table (no AI model was used for this draft)"
+        made = f"{heard} + Andaaz kitchen table (no AI model)"
     elif settings.local:
-        made = f"Made with Whisper + Strands Agents (AWS open source), running locally · model: {ss.model}"
+        made = f"Whisper + Strands Agents on this laptop · {ss.model}"
     else:
-        made = f"Made with Amazon Transcribe + Strands Agents on Amazon Bedrock · model: {ss.model}"
+        made = f"Amazon Transcribe + Strands Agents on Amazon Bedrock · {ss.model}"
     st.markdown(f'<div class="made">{html.escape(made)}</div>', unsafe_allow_html=True)
+
+
+# ---------------- bottom tab bar ----------------
+def _new() -> None:
+    reset()
+    st.query_params.clear()
+    ss.opened_id = None
+
+
+nav_view = 3 if view == 2 and ss.recipe else view
+with st.container(key="bottomnav"):
+    n1, n2, n3 = st.columns(3)
+    n1.button("➕\nNew", key="nav_new", type="tertiary", on_click=_new, use_container_width=True)
+    n2.button("📖\nRecipe", key="nav_recipe", type="tertiary", on_click=go, args=(3,), disabled=not ss.recipe,
+              use_container_width=True)
+    n3.button("📚\nCookbook", key="nav_book", type="tertiary", on_click=go, args=(4,), use_container_width=True)
+active = {1: "nav_new", 3: "nav_recipe", 4: "nav_book"}.get(nav_view)
+if active:
+    st.markdown(f"<style>.st-key-{active} button {{ color:#b8432f !important; }}"
+                f".st-key-{active} button p {{ color:#b8432f !important; }}</style>", unsafe_allow_html=True)
