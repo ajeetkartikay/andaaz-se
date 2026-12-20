@@ -59,7 +59,9 @@ def spoken(text: str, output_language: str = "english") -> str:
     frac = {"english": _FRAC_EN, "hinglish": _FRAC_HG, "hindi": _FRAC_HI}[lang]
     units = {"english": _UNITS_EN, "hinglish": _UNITS_HG, "hindi": _UNITS_HI}[lang]
     to = {"english": " to ", "hinglish": " se ", "hindi": " से "}[lang]
-    t = text.replace("~", "about " if lang == "english" else "lagbhag " if lang == "hinglish" else "लगभग ")
+    t = text.replace("~", "about " if lang == "english" else "लगभग ")
+    if lang == "hinglish":  # the Hindi voice says Roman "lagbhag" as "lag-bhaag": give it the Hindi word
+        t = re.sub(r"\blagbhag\b", "लगभग", t, flags=re.I)
     t = re.sub(r"(?<=\d)\s*-\s*(?=\d)", to, t)  # "1-2 tbsp": one to two
 
     def mixed(m: re.Match) -> str:  # "1 1/2" -> one and a half / dedh / डेढ़

@@ -1177,3 +1177,9 @@ def test_ingredients_and_steps_are_two_different_tabs():
     assert "for (const text of texts)" in page and '"Step two. Grate."' in page        # read one after another
     app = (Path(__file__).parent.parent / "app.py").read_text(encoding="utf-8")
     assert 'st.tabs(["Ingredients", "Steps",' in app and "Next step" not in app
+
+
+def test_lagbhag_is_said_right():
+    from andaaz.speak import step_script
+    line = step_script(2, "Lagbhag 1 cup powder sugar aur ~30 g kaju.", None, "hinglish")
+    assert "lagbhag" not in line.lower() and line.count("लगभग") == 2
