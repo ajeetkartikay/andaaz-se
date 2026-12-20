@@ -127,8 +127,6 @@ if view == 1:
         # No file-type filter: phone pickers grey out WhatsApp's .opus notes when the page lists types.
         # andaaz.audio checks what the file really is, and converts what Transcribe can't read.
         up = st.file_uploader("Upload", label_visibility="collapsed")
-        st.caption("**WhatsApp voice note:** in the chat, long-press it, tap Share, and save it to Drive. "
-                   "Then tap Upload › Drive and pick it. Phone recordings are in Files › **Recordings**.")
         if up:
             from andaaz.audio import prepare
             try:
