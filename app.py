@@ -19,7 +19,8 @@ st.set_page_config(page_title="Andaaz Se · Boli se, Recipe tak",
                    page_icon=str(Path(render.__file__).with_name("logo.png")), layout="centered",
                    initial_sidebar_state="collapsed")
 APP_CSS = Path(render.__file__).with_name("app.css").read_text(encoding="utf-8")  # phone-app look
-LOGO_SVG = Path(render.__file__).with_name("logo.svg").read_text(encoding="utf-8")  # katori + voice bars
+LOGO_SVG = " ".join(Path(render.__file__).with_name("logo.svg").read_text(encoding="utf-8").split())  # katori + voice bars
+LOCKUP_SVG = " ".join(Path(render.__file__).with_name("lockup.svg").read_text(encoding="utf-8").split())  # one line
 DARK_CSS = Path(render.__file__).with_name("dark.css").read_text(encoding="utf-8")
 st.markdown(f"<style>{render.CSS}{APP_CSS}</style>", unsafe_allow_html=True)
 
@@ -115,9 +116,9 @@ def load_sample() -> None:
 # ================= Screen 1: voice note =================
 if view == 1:
     st.markdown(
-        '<div class="welcome"><div class="big-emoji">🍲</div>'
-        "<h2>Ghar ki rasoi ka andaaz.<br>Ab sabke liye.</h2>"
-        "<p>Record anyone in the family cooking. Get a recipe.</p></div>", unsafe_allow_html=True)
+        f'<div class="welcome lockup">{LOCKUP_SVG}'
+        "<p>Ghar ki rasoi ka andaaz, ab sabke liye.<br>Record anyone in the family cooking. Get a recipe.</p></div>",
+        unsafe_allow_html=True)
     st.button("🥕  Try a sample: gajar ka halwa  ›", key="tile_sample", on_click=load_sample, use_container_width=True)
 
     tab_rec, tab_up, tab_text = st.tabs(["🎙️ Record", "📁 Upload", "⌨️ Type"])

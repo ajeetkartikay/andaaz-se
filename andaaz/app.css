@@ -190,3 +190,9 @@ button p { white-space: pre-line; line-height: 1.15; }
 /* any pop-up note sits at the bottom of the app, above the tab bar, not in the far corner */
 [data-testid="stToastContainer"] { top:auto !important; right:auto !important; left:50% !important; bottom:88px !important;
   transform:translateX(-50%); align-items:center; }
+/* home: the full logo (katori, recipe card, name, tagline) on a cream card, same in light and dark */
+.welcome.lockup { background:#fff6ec !important; color:#7a4a33; text-align:center; padding:.6rem 1rem .9rem;
+  border:1px solid #f0dccb; box-shadow:0 8px 22px rgba(181,64,15,.12); }
+.welcome.lockup svg { display:block; width:100%; max-width:300px; height:auto; max-height:200px; margin:0 auto .2rem; }
+.welcome.lockup p { color:#8a5a43 !important; opacity:1; font-size:.86rem; line-height:1.45; }
+@media (max-width: 600px) { .welcome.lockup svg { max-height:150px; } }

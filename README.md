@@ -1,4 +1,6 @@
-# 🥕 Andaaz Se
+<p align="center"><img src="docs/images/andaaz-se-logo.png" width="360" alt="Andaaz Se: Boli se, Recipe tak"></p>
+
+# Andaaz Se
 
 [![tests](https://github.com/ajeetkartikay/andaaz-se/actions/workflows/tests.yml/badge.svg)](https://github.com/ajeetkartikay/andaaz-se/actions/workflows/tests.yml)
 ![python](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue)
