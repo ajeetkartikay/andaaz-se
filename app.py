@@ -287,9 +287,14 @@ if ss.recipe:
         else:
             st.success("No open questions. This recipe is ready to cook! 🎉")
 
-    st.caption("Made with Whisper + Strands Agents (AWS open source), running locally · model: " + ss.model
-               if settings.local else
-               f"Made with Amazon Transcribe + Strands Agents on Amazon Bedrock · model: {ss.model}")
+    from andaaz.kitchen import DRAFT_MODEL
+    heard = "Whisper (on this laptop)" if settings.local else "Amazon Transcribe"
+    if ss.model == DRAFT_MODEL:
+        st.caption(f"Made with {heard} + the Andaaz kitchen table (no AI model was used for this draft)")
+    elif settings.local:
+        st.caption(f"Made with Whisper + Strands Agents (AWS open source), running locally · model: {ss.model}")
+    else:
+        st.caption(f"Made with Amazon Transcribe + Strands Agents on Amazon Bedrock · model: {ss.model}")
     if st.button("↺ Start a new recipe"):
         reset()
         st.query_params.clear()
