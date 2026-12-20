@@ -73,7 +73,7 @@ def food_keys(text: str, mentioned: list[str] | None = None) -> list[str]:
     """Her words in an ingredient name, or the English names mapped back to her words."""
     # "sugar" in a model-written step is her "cheeni": one food (the `mentioned` step below picks her spelling)
     keys = keys_in(text, FOODS)
-    t = _words(text)
+    t = _UTENSILS.sub(lambda m: "#" * len(m.group(0)), _words(text))
     for k in keys:  # "Mawa (milk solids)": the word "milk" here explains mawa, it isn't doodh
         for w in _words(FOODS[k]).split():
             t = t.replace(f" {w} ", " ")
@@ -85,6 +85,10 @@ def food_keys(text: str, mentioned: list[str] | None = None) -> list[str]:
         keys = [next((m for m in mentioned if FOODS[m] == FOODS[k]), k) for k in keys]
     return list(dict.fromkeys(keys))
 
+
+_UTENSILS = re.compile(r"(?<= )(?:butter paper|baking paper|parchment paper|oil paper|cake tin|baking tin|baking tray|"
+                       r"oven tray|milk pan|doodh ka bartan|chai channi|chai ki channi|tea strainer|rice cooker|"
+                       r"atta chhanni|aate ki chhanni|oil brush|ghee brush)(?= )", re.I)
 
 # Utensils and measures: never ingredients on their own.
 NOT_FOOD: dict[str, str] = {
@@ -123,6 +127,8 @@ def _words(text: str) -> str:
 def keys_in(text: str, table: dict[str, str]) -> list[str]:
     """Glossary keys that appear in text as whole words, longest first, no overlaps."""
     t = _words(text)
+    if table is FOODS:  # "butter paper", "cake tin", "chai channi": things she uses, not food
+        t = _UTENSILS.sub(lambda m: "#" * len(m.group(0)), t)
     found: dict[str, int] = {}
     for k in sorted(table, key=len, reverse=True):
         if (i := t.find(f" {k} ")) >= 0:
@@ -244,6 +250,10 @@ def _amount_spans(sentence: str) -> list[tuple[int, int, str | None]]:
             if mkey in ("little", "bit_more", "lots") and (
                     re.match(r"\s*(?:sa |si )?(?:kam|zyada|jyada|jada|adhik|more|less)\b", low[end:])
                     or re.search(r"\b(?:se|than)\s+$", low[:start])):
+                continue
+            # "ek bowl men chhan len", "katori mein nikaal lo": a container she uses, not an amount
+            if re.match(r"\s+(?:men|mein|me|main|mai|mei|into|in)\b", low[end:]) and mkey in (
+                    "katori", "glass", "cup", "bowl", "bigspoon", "spoon", "handful"):
                 continue
             if pre := _COUNT_PREFIX.search(low[:start]):
                 start = pre.start() if pre.group(0).strip() else start
@@ -442,18 +452,22 @@ def _fix_words(text: str) -> str:
         keys = keys_in(m.group(1), FOODS)
         return f"{m.group(1).rstrip()} ({', '.join(gloss(k) for k in keys)})"
     text = _FOOD_RUN.sub(run, text)
-    for key, eng in FOODS.items():
+    low = text.lower()
+    present = [(k, v) for k, v in FOODS.items() if k in low]  # only foods actually in this text: fast
+    for key, eng in present:
         right = gloss(key)
         text = re.sub(rf"\b({key})\s*\(([^)]*)\)",
                       lambda m: m.group(0) if right.lower() in m.group(2).lower() or "," in m.group(2)
                       else f"{m.group(1)} ({right})",
                       text, flags=re.I)
         right = eng.split(" (")[0]
-        for w in wrong - {right}:
-            text = re.sub(rf"\b{re.escape(w)}\s*\(\s*({key})\s*\)", rf"{right} (\1)", text, flags=re.I)
+        if re.search(rf"\(\s*{re.escape(key)}\s*\)", text, re.I):
+            for w in wrong - {right}:
+                if w.lower() in text.lower():
+                    text = re.sub(rf"\b{re.escape(w)}\s*\(\s*({key})\s*\)", rf"{right} (\1)", text, flags=re.I)
     # "add 2 cups of (paani)": her word in brackets with no English before it
     _units = {"piece", "pieces", "cup", "cups", "tbsp", "tsp", "pinch", "handful", "inch", "g", "kg", "ml", "litre"}
-    for key, eng in FOODS.items():
+    for key, eng in present:
         name = eng.split(" (")[0]
 
         def add_name(m: re.Match, key=key, name=name) -> str:
@@ -467,7 +481,7 @@ def _fix_words(text: str) -> str:
     text = re.sub(r"\s*\(\s*(?:" + "|".join(map(re.escape, COOKING_WORDS)) + r"|tez|dheemi|dheema|kadhai|patila|patile)\s*\)",
                   "", text, flags=re.I)
     # "2 tsp of tea leaves (chai patti) of dry tea leaves (chai patti)": say it once
-    for key in FOODS:
+    for key, _ in present:
         first = re.search(rf"\(\s*{re.escape(key)}\s*\)", text, re.I)
         if first:
             rest = text[first.end():]
@@ -1089,7 +1103,12 @@ def draft(transcript: str, output_language: str = "english") -> Recipe:
         if output_language == "hindi":
             cues = [CUES_HI.get(c, c) for c in cues]
         cue = "; ".join(cues)
-        steps.append(Step(number=len(steps) + 1, instruction=x, heat=heat, time_hint=spoken_time(x),
+        said = x[:1].upper() + x[1:]
+        english = _english_step(x) if output_language == "english" else None
+        if english and len(english.split()) < 3:  # "Mix." says less than her words: keep hers
+            english = None
+        steps.append(Step(number=len(steps) + 1, instruction=english or said, dadi_quote=said if english else None,
+                          heat=heat, time_hint=spoken_time(x),
                           sensory_cue=(cue[:1].upper() + cue[1:]) if cue else None))
     if not keys_in(transcript, FOODS) and not any(food_keys(x) for x in sentences):
         from .schema import Question
@@ -1136,6 +1155,8 @@ def punctuate(text: str, min_words: int = 14) -> str:
     Long unpunctuated sentences get a full stop after each cooking instruction, so every action
     becomes its own step and amounts stay with the food in the same instruction. Her words are kept.
     """
+    # Transcribe writes "1 1/2" as "11/2" (and sometimes "11/2/2"): a recipe never means eleven halves
+    text = re.sub(r"(?<![\d/])([1-9])([13]/[234])(?:/\d)?(?![\d/])", r"\1 \2", text)
     out = []
     for line in text.split("\n"):
         parts = re.split(r"(?<=[.!?।])\s+", line)
@@ -1149,3 +1170,83 @@ def punctuate(text: str, min_words: int = 14) -> str:
         new = " ".join(fixed)
         out.append(new[:1].upper() + new[1:] if new != line else line)
     return "\n".join(out)
+
+
+# Her verbs -> the English action, for drafts written in English (no AI). Order = how she says them.
+_VERBS_EN = [
+    (r"chhaa?n|chhann?i|\bsift", "sift"), (r"phen?t|\\bpha+t(?:en|o|ein)\\b|whisk|\\bbeat", "whisk"), (r"cut and fold|\bfold", "fold in"),
+    (r"\bmila|milaa?e|milaa?o|milaa?y|\bmix", "mix"), (r"\bghol\b", "make a batter with"),
+    (r"preheat(?!ed)", "preheat"), (r"\bbake\b|\bbek\b", "bake"), (r"ubaa?l|\bboil", "boil"),
+    (r"bhoo?n|\bbhun|\broast", "roast"), (r"\btal\b|\btalo\b|\bfry", "fry"), (r"\bsek|\bsenk", "toast"),
+    (r"\bbel\b|\bbelo\b", "roll out"), (r"garam kar|\bheat", "heat"), (r"pakaa?o|pakaa?e|\bpaka\b|pakne de|\bcook\b", "cook"),
+    (r"chalaa?o|chalaa?e|chalate|\bstir", "stir"), (r"\bkaat|\bkato\b|\bchop", "chop"), (r"\bdho\b|\bdho ke\b|\bdho lo\b|\bwash", "wash"),
+    (r"\bchheel|\bpeel", "peel"), (r"\bpees\b|\bpees lo|\bpeeso\b|\bgrind|\bblend", "grind"),
+    (r"kaddukas|\bgrate", "grate"), (r"bhigo|\bsoak", "soak"), (r"dhak|\bcover", "cover"),
+    (r"nikaa?l|\btake out", "take out"), (r"\btap\b", "tap"), (r"check kar|\bcheck\b", "check"),
+    (r"paroso|parosna|\bserve", "serve"), (r"\bdaa?l(?:o|en|ein|e|kar|akar|\s+(?:do|de|dijiye|kar|ke))\b|\bdaal\b(?!\s+(?:ka|ki|ke)\b)|\badd\b|\bput\b",
+                                            "add"),
+]
+
+
+def _english_step(sentence: str) -> str | None:
+    """'Batter ko taip taip karen aur 180°C par preheated oven men 25 minute tak bek karen' ->
+    'Tap and bake at 180°C for 25 min.'  Only words read from her sentence: her foods, actions, heat and time."""
+    low = sentence.lower()
+    hits = []
+    for pattern, verb in _VERBS_EN:
+        if (m := re.search(pattern, low)) and verb not in [v for _, v in hits]:
+            if verb == "add" and any(v == "sift" for _, v in hits):
+                continue  # "daal kar ... chhan len": the sifting is the step
+            hits.append((m.start(), verb))
+    verbs = [v for _, v in sorted(hits)]
+    if "add" in verbs and len(verbs) > 1:  # "daal kar milaen": add, then mix
+        verbs = ["add"] + [v for v in verbs if v != "add"]
+    if not verbs:
+        return None
+    if "toothpick" in low and "check" not in verbs:  # "agar toothpick bina chipke nikle ... gila ho to 5 min aur"
+        t = spoken_time(sentence)
+        return ("If the toothpick comes out clean, it's done" + (f"; if it's wet, bake {t} more" if t else "") + ".")
+    keys = [k for k in food_keys(sentence) if k not in negated(sentence)]
+    if "full cream" in low:  # "full cream doodh": a kind of milk, not cream
+        keys = [k for k in keys if FOODS[k].split(" (")[0] not in ("cream", "fresh cream")]
+    foods = [FOODS[k].split(" (")[0] for k in keys]
+    foods = list(dict.fromkeys(foods))
+    what = (", ".join(foods[:-1]) + " and " + foods[-1]) if len(foods) > 1 else (foods[0] if foods else "")
+    if re.search(r"dry ingredients", low):
+        what = "the dry ingredients" + (" into the batter" if re.search(r"\bbatter\b", low) else "")
+    elif not what and re.search(r"\bbatter\b", low):
+        what = "the batter"
+    elif what:
+        what = "the " + what
+    line = " and ".join(verbs[:2])
+    line = line[:1].upper() + line[1:] + (f" {what}" if what else "")
+    if re.search(r"\bbowl\b", low) and "sift" in verbs:
+        line += " into a bowl"
+    if re.search(r"cake tin|\btin\b", low) and "add" in verbs:
+        line += " into the cake tin" + (" lined with butter paper" if "butter paper" in low else "")
+    if re.search(r"preheated oven", low):
+        line += " in a preheated oven"
+    if re.search(r"thoda[ -]thoda|little by little|a little at a time", low):
+        line += ", a little at a time"
+    if temp := re.search(r"(\d{2,3})\s*°?\s*(?:c\b|degree|digri)", low):
+        line += f" at {temp.group(1)}°C"
+    if (t := spoken_time(sentence)) and "bake" in verbs or (t := spoken_time(sentence)) and verbs[-1] in (
+            "boil", "roast", "cook", "stir", "fry", "soak"):
+        line += f" for {t}"
+    if re.search(r"toothpick", low) and "check" in verbs:
+        line = "Check with a toothpick" + (": it should come out clean" if re.search(r"bina chipke|saaf|clean", low) else "")
+        if "bake" in verbs and (t := spoken_time(sentence)):
+            line += f". If it's wet, bake {t} more"
+    if m := re.search(r"\b([a-z]+)\s+hone\s+tak\b", low):  # "fluffy hone tak": until fluffy
+        if m.group(1) in ("fluffy", "smooth", "soft", "golden", "brown", "crisp", "thick", "light"):
+            line += f", until {m.group(1)}"
+            return line + "."
+    for p, cue in CUES:
+        if re.search(p, low) and verbs[-1] not in cue.lower():
+            cue = cue[:1].lower() + cue[1:]
+            if re.search(r"\bjab\b", low):  # "jab rang gehra ho jaye tab cheeni daalo": when ..., add
+                return f"When {cue.removeprefix('the ').removeprefix('it ')}, {line[:1].lower() + line[1:]}." \
+                    if not cue.startswith(("the ", "it ")) else f"When {cue}, {line[:1].lower() + line[1:]}."
+            line += f", until {cue}"
+            break
+    return line + "."

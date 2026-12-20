@@ -29,7 +29,10 @@ CATEGORY_KEYWORDS: dict[str, list[str]] = {
         "akhrot", "walnut", "makhane", "makhana", "chironji", "dry fruit", "dryfruit", "nuts", "meva", "mewa",
         "moongphali", "peanut",
     ],
-    "flour": ["atta", "aata", "maida", "besan", "sooji", "suji", "rava", "flour", "chawal ka aata", "makki"],
+    "flour": ["atta", "aata", "maida", "meda", "besan", "sooji", "suji", "rava", "flour", "chawal ka aata", "makki",
+              # dry powders are measured by weight too
+              "milk powder", "baking powder", "cocoa powder", "cocoa", "custard powder", "corn flour", "cornflour",
+              "coffee powder", "powdered sugar", "icing sugar"],
     "produce": [
         "gajar", "carrot", "aloo", "potato", "pyaaz", "onion", "tamatar", "tomato", "matar", "peas",
         "methi", "palak", "sarson", "adrak", "adarak", "ginger", "lehsun", "garlic", "dhaniya", "coriander",
@@ -111,6 +114,8 @@ TABLE: dict[tuple[str, str], tuple[str, str, str, str]] = {
     ("handful", "other"): ("1/4 cup", "~30 g", "medium", "One adult handful."),
     ("katori", "liquid"): ("3/4 cup", "~150 ml", "high", "A standard steel katori holds about 150 ml."),
     ("katori", "sweetener"): ("3/4 cup", "~150 g", "medium", "A steel katori of sugar is about 150 g."),
+    ("katori", "flour"): ("3/4 cup", "~90 g", "medium", "A steel katori of flour or suji is about 90 g."),
+    ("katori", "nuts"): ("3/4 cup", "~90 g", "medium", "A steel katori of dry fruit is about 90 g."),
     ("katori", "other"): ("3/4 cup", "~150 ml", "medium", "A standard steel katori holds about 150 ml."),
     ("glass", "liquid"): ("1 cup", "~250 ml", "high", "A regular steel glass is about 250 ml."),
     ("glass", "other"): ("1 cup", "~250 ml", "medium", "A regular steel glass is about 250 ml."),
