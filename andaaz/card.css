@@ -36,10 +36,18 @@ h1, h2, h3 { color:#7a1f1f; }
 .flow b { background:#fff; border:1px solid #eedccb; border-radius:8px; padding:.15rem .5rem; font-weight:600; }
 @media print { .stApp { background:white; } .card { box-shadow:none; border:1px solid #eee; } }
 [data-testid="stHeaderActionElements"], .card a.anchor-link { display:none !important; }
-.decoder .said-text { line-height:2.1; font-size:1.05rem; }
-.decoder mark { border-radius:6px; padding:.1rem .3rem; }
-mark.damount { background:#fff1c9; } mark.dtime { background:#e3edff; } mark.dcue { background:#e2f3e2; }
-mark.dheat { background:#ffe2d6; }
-.decoder .said-text mark { white-space:nowrap; }
-.decoder .said-text mark .dec { display:inline-block; margin-left:.35rem; padding:0 .4rem; border-radius:999px;
-  background:white; font-size:.72rem; line-height:1.4; color:#7a1f1f; font-weight:700; vertical-align:middle; }
+.decoder .dsum { color:#9a7b69; font-size:.85rem; margin:0 0 .6rem; }
+.decoder .said-text { line-height:1.9; font-size:1.02rem; color:#3b2a22; margin-bottom:1rem; }
+.decoder mark { background:none; padding:0; border-bottom:2px solid #e8c9a8; color:inherit; }
+.decoder mark sup { font-size:.62rem; color:#b8432f; font-weight:700; margin-left:1px; }
+mark.damount { border-color:#e3b25f; } mark.dtime { border-color:#9db4e0; } mark.dcue { border-color:#9cc79c; }
+mark.dheat { border-color:#e79a80; }
+.decoder .dlist { border-top:1px solid #f3e7da; }
+.decoder .drow { display:flex; align-items:baseline; gap:.6rem; padding:.55rem 0; border-bottom:1px solid #f6ece2;
+  font-size:.92rem; }
+.decoder .dn { color:#b8432f; font-weight:700; font-size:.8rem; min-width:1.1rem; }
+.decoder .dsaid { color:#8a6d5d; font-style:italic; min-width:28%; }
+.decoder .dmeans { color:#3b2a22; flex:1; font-weight:600; }
+.decoder .dkind { font-size:.7rem; color:#9a7b69; text-transform:uppercase; letter-spacing:.04em; white-space:nowrap; }
+.draft-note { display:inline-block; font-size:.8rem; color:#7a5a48; background:#f6ece2; border-radius:999px;
+  padding:.25rem .75rem; margin:.1rem 0 .2rem; }

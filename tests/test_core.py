@@ -1,4 +1,5 @@
 import json
+import re
 
 import pytest
 
@@ -137,7 +138,19 @@ def test_output_language_reaches_prompt(monkeypatch):
 
 def test_step_script():
     from andaaz.speak import step_script
-    assert step_script(2, "Add milk.", "milk dries up") == "Step 2. Add milk. It's ready when: milk dries up"
+    assert step_script(2, "Add milk.", "Milk dries up") == "Step two. Add milk. It's ready when milk dries up."
+    assert step_script(2, "Doodh daalo.", "doodh sookh jaaye", "hinglish") == "Step 2. Doodh daalo. Ready tab, jab: doodh sookh jaaye"
+
+
+def test_english_recipes_are_read_in_english():
+    """An English recipe read by a Hindi voice said "step ek": English text gets the English voice."""
+    from andaaz.speak import step_script, voice_language
+    assert voice_language("english") == "en-IN"
+    assert voice_language("hinglish") == voice_language("hindi") == "hi-IN"
+    assert step_script(1, "Sift the flour.", None).startswith("Step one.")
+    assert step_script(25, "Serve.", None).startswith("Step 25.")
+    from andaaz.browser_voice import speak_button_html
+    assert '"en-IN"' in speak_button_html("Step one.", language="en-IN")
 
 
 def test_find_phrases_and_hints():
@@ -451,7 +464,9 @@ def test_andaaz_decoder():
     assert said["ek mutthi"].label == "1/4 cup of kaju (cashews), badam (almonds), kishmish (raisins)"
     assert any(s.kind == "cue" for s in spans)
     html = render.decoder_html(TRANSCRIPT)
-    assert "<mark" in html and "📏" in html
+    assert "<mark" in html and 'class="dlist"' in html and "<sup>1</sup>" in html
+    assert html.count('class="drow"') == len(spans)              # one quiet row per phrase she said
+    assert "📏" not in html and "👀" not in html                    # no emoji confetti
 
 
 def test_invented_foods_dropped_and_her_actions_kept():
@@ -839,3 +854,41 @@ def test_english_draft_steps_read_from_her_words():
     assert chai.steps[0].instruction.startswith("When the colour turns")
     hinglish = kitchen.draft(kitchen.punctuate(to_roman(raw)), "hinglish")
     assert hinglish.steps[0].instruction.startswith("Pehle maida")  # Hinglish keeps her words
+
+
+def test_every_english_draft_step_is_in_english():
+    """In English mode no step should be left in Hinglish: her words go under the English line."""
+    from andaaz.translit import to_roman
+    hinglish = re.compile(r"\b(?:phir|daal(?:o|en|ein)?|karen|karo|milaen|men|mein|ko|aur|jab|tak|hai)\b", re.I)
+    for name in ("eggless_cake_transcribe.txt", "gulab_jamun_whisper.txt"):
+        raw = (Path(__file__).parent / "data" / name).read_text(encoding="utf-8")
+        r = kitchen.draft(kitchen.punctuate(to_roman(raw)), "english")
+        for s in r.steps:
+            assert not hinglish.search(s.instruction), (name, s.instruction)
+            assert s.dadi_quote, (name, s.instruction)
+    for text in (TRANSCRIPT, _sample("masala_chai")):
+        for s in kitchen.draft(text, "english").steps:
+            assert not hinglish.search(s.instruction), s.instruction
+
+
+def test_english_fallback_uses_only_what_she_named():
+    assert kitchen._english_fallback("Phir thoda sa ghee aur gajar") == "Work with the ghee and carrots, as she says below."
+    assert kitchen._english_fallback("bas ho gaya") == "Carry on as she says below."
+    assert kitchen._english_fallback("bas", "Mix.") == "Mix, as she says below."
+
+
+def test_recipe_pdf_in_english_and_hindi():
+    from andaaz.pdf import recipe_pdf
+    r, _ = mock_recipe()
+    pdf = recipe_pdf(r)
+    assert pdf[:5] == b"%PDF-" and len(pdf) > 5000
+    r.title, r.steps[0].instruction = "गाजर का हलवा 🥕", "गाजर को धो कर कद्दूकस करें।"
+    assert recipe_pdf(r)[:5] == b"%PDF-"                         # Hindi and emoji don't break it
+
+
+def test_share_buttons_are_safe_and_one_tap():
+    from andaaz.share import share_buttons_html, whatsapp_url
+    html_ = share_buttons_html('Halwa </script><b>"x"', "https://example.org/?r=abc")
+    assert "</script><b>" not in html_ and "Copy family link" in html_
+    assert whatsapp_url("a b&c").startswith("https://wa.me/?text=a%20b%26c")
+    assert "Copy recipe" in share_buttons_html("Halwa", None)

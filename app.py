@@ -40,7 +40,7 @@ else:
     from andaaz.speak import speak as speak_fn
     from andaaz.transcribe import transcribe_audio as transcribe_fn
 
-from andaaz.speak import step_script  # noqa: E402  (pure helper, no AWS)
+from andaaz.speak import step_script, voice_language  # noqa: E402  (pure helpers, no AWS)
 
 ss = st.session_state
 for k, v in {"transcript": "", "recipe": None, "model": "", "lang": "", "out_lang": "english",
@@ -198,7 +198,7 @@ else:
     st.button("‹ Edit what we heard", type="tertiary", on_click=go, args=(2,))
     n_q = len(r.questions_for_cook)
     if ss.model.startswith("kitchen table"):
-        st.info("🧂 Kitchen-table draft: only her words and real measures, no AI. Try again later for clearer steps.")
+        st.markdown('<span class="draft-note">Draft · written from her own words</span>', unsafe_allow_html=True)
     t_card, t_cook, t_ask, t_dec = st.tabs(["📖 Recipe", "👩‍🍳 Cook",
                                             f"🙋 Ask · {n_q}" if n_q else "🙋 Ask ✓", "🔍 Decoder"])
 
@@ -216,14 +216,17 @@ else:
             except Exception as e:  # noqa: BLE001
                 st.error(f"Couldn't save: {e}")
         with a2.popover("📤\nShare", use_container_width=True):
-            st.code(render.to_whatsapp(r) + (f"\n\n{cookbook.share_url(ss.saved_id, _base_url())}"
-                                             if ss.saved_id else ""), language=None)
-        a3.download_button("🖨️\nPrint", render.card_document(r), file_name=f"{slug}.html", key="act_print",
-                           mime="text/html", use_container_width=True)
+            import streamlit.components.v1 as components
+            from andaaz.share import share_buttons_html
+            link = cookbook.share_url(ss.saved_id, _base_url()) if ss.saved_id else None
+            components.html(share_buttons_html(render.to_whatsapp(r), link), height=112)
+            if not link:
+                st.caption("Save it first to get a family link.")
+        from andaaz.pdf import recipe_pdf
+        a3.download_button("🖨️\nPDF", recipe_pdf(r), file_name=f"{slug}.pdf", key="act_print",
+                           mime="application/pdf", use_container_width=True)
         a4.download_button("⬇️\nNotes", render.to_markdown(r), file_name=f"{slug}.md", key="act_notes",
                            use_container_width=True)
-        if ss.saved_id:
-            st.code(cookbook.share_url(ss.saved_id, _base_url()), language=None)
         st.markdown(render.card_html(r), unsafe_allow_html=True)
 
     with t_cook:
@@ -247,13 +250,15 @@ else:
             if speak_fn == "browser":
                 import streamlit.components.v1 as components
                 from andaaz.browser_voice import speak_button_html
-                components.html(speak_button_html(step_script(s.number, s.instruction, s.sensory_cue)), height=48)
+                components.html(speak_button_html(step_script(s.number, s.instruction, s.sensory_cue, ss.out_lang),
+                                                  language=voice_language(ss.out_lang)), height=48)
             elif st.button("🔊 Read it aloud", use_container_width=True):
                 if speak_fn is None:
                     st.toast("Read-aloud needs AWS (off in demo mode).")
                 else:
                     try:
-                        st.audio(speak_fn(step_script(s.number, s.instruction, s.sensory_cue)),
+                        st.audio(speak_fn(step_script(s.number, s.instruction, s.sensory_cue, ss.out_lang),
+                                      voice_language(ss.out_lang)),
                                  format="audio/mp3", autoplay=True)
                     except Exception as e:
                         st.error(f"Couldn't read aloud: {e}")
