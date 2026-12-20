@@ -724,7 +724,11 @@ def _questions(r: Recipe, output_language: str = "hinglish") -> list:
             continue
         word = _base_name(i)
         phrase = i.original_phrase.split(" … ")[0]
-        conf = measures.estimate(phrase, (i.local_name or word).lower()).confidence
+        # rank by the food itself, whatever language its name is in ("नमक" is namak), so every language
+        # asks the same questions
+        key = next(iter(food_keys(f"{i.name} {i.local_name or ''}")), None) or next(
+            (k for k, v in _FOODS_HI_ITEMS() if v == word), None) or (i.local_name or word).lower()
+        conf = measures.estimate(phrase, key).confidence
         if conf != "high":
             est.append((rank.get(conf, 1), word, phrase, i))
     out = []
@@ -1191,10 +1195,12 @@ def draft(transcript: str, output_language: str = "english") -> Recipe:
             r.title = "घर की रेसिपी"
     elif output_language == "hinglish" and not dish:
         r.title = f"{main.title()} ki recipe" if main else "Ghar ki recipe"
-    r.questions_for_cook = _unused(r, units, output_language) + _questions(r, output_language)
+    # the same few questions in every language: what's missing from the steps first, then the vaguest amounts
+    r.questions_for_cook = (_unused(r, units, output_language) + _questions(r, output_language))[:MAX_QUESTIONS]
     return r
 
 
+MAX_QUESTIONS = 3
 UNUSED_WHY = "It's in the list, but no step says when it goes in."
 
 

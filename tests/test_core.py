@@ -1157,3 +1157,11 @@ def test_questions_name_the_food_plainly_in_the_recipe_language():
 def test_devanagari_labels_have_room():
     css = (Path(__file__).parent.parent / "andaaz" / "app.css").read_text(encoding="utf-8")
     assert "line-height: 1.6 !important; overflow: visible !important" in css
+
+
+def test_same_number_of_questions_in_every_language():
+    from andaaz.translit import to_roman
+    raw = (Path(__file__).parent / "data" / "eggless_cake_anu_said.txt").read_text(encoding="utf-8")
+    for t in (kitchen.punctuate(to_roman(raw)), GAJAR):
+        counts = {lang: len(kitchen.draft(t, lang).questions_for_cook) for lang in ("english", "hinglish", "hindi")}
+        assert len(set(counts.values())) == 1 and max(counts.values()) <= kitchen.MAX_QUESTIONS, counts
