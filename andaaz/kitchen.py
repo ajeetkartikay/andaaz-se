@@ -723,7 +723,7 @@ def _questions(r: Recipe) -> list:
             est.append((rank.get(conf, 1), word, phrase, i))
     out = []
     for _, word, phrase, i in sorted(est, key=lambda e: e[0])[:3]:
-        out.append(Question(question=f'Dadi, {word} "{phrase}" matlab kitna? Chammach ya katori mein batao.',
+        out.append(Question(question=f'{word[:1].upper() + word[1:]} "{phrase}" matlab kitna? Chammach ya katori mein batao.',
                             why=f"Abhi {i.quantity} hai, kitchen table ka andaaz. Aapka asli andaaz chahiye."))
     return out
 
@@ -920,7 +920,7 @@ def clean(recipe: Recipe, transcript: str, output_language: str = "english", ref
                          original_phrase=" … ".join(a.phrase for a in vague) or None,
                          is_estimate=not exact,
                          estimate_note=(" ".join(dict.fromkeys(a.note for a in vague)) or
-                                        "She didn't say how much. Ask her.") if not exact else None)
+                                        "Not said how much. Ask the cook.") if not exact else None)
         _rename(ing, [key], output_language)
         kept.append(ing)
         covered.add(key)
@@ -935,7 +935,7 @@ def clean(recipe: Recipe, transcript: str, output_language: str = "english", ref
     for ing in kept:
         if not _SANE_QTY.search(ing.quantity):
             ing.quantity, ing.is_estimate = "ask her", True
-            ing.estimate_note = ing.estimate_note or "She didn't say how much."
+            ing.estimate_note = ing.estimate_note or "Not said how much."
 
     # her order, and a capital letter: "ghee" -> "Ghee"
     tw0 = _words(transcript)
@@ -1019,8 +1019,13 @@ def clean(recipe: Recipe, transcript: str, output_language: str = "english", ref
         dish = dish_in(transcript)
         main = main_food(transcript)
         r.title = (" ".join(w if w in ("ka", "ki", "ke") else w.capitalize() for w in dish.split()) if dish else
-                   f"Dadi's {main.title()} recipe" if main else
-                   ("दादी की रेसिपी" if output_language == "hindi" else "Dadi's recipe"))
+                   f"{main.title()} recipe" if main else
+                   ("घर की रेसिपी" if output_language == "hindi" else "Home recipe"))
+    # anyone can send a recipe: "Dadi's Gajar Halwa" -> "Gajar Halwa"
+    plain = re.sub(r"^(?:dadi|daadi|nani|naani|maa|mummy|mom)(?:'s|’s| ka| ki| ke)\s+|^(?:दादी|नानी|माँ) (?:का|की|के)\s+",
+                   "", r.title, flags=re.I)
+    if plain and plain != r.title:
+        r.title = plain[:1].upper() + plain[1:]
     if r.total_time.strip().lower() in _EXAMPLE_VALUES or not re.search(r"\d", r.total_time):
         r.total_time = _total_time(r.steps) or "ask her"
     if r.servings.strip().lower() in _EXAMPLE_VALUES:
@@ -1144,15 +1149,15 @@ def draft(transcript: str, output_language: str = "english") -> Recipe:
         return Recipe(title="No recipe found", language_detected="Hinglish", servings="-", total_time="-",
                       winter_note="This recording doesn't seem to be about cooking.", ingredients=[], steps=[],
                       confidence="low",
-                      questions_for_cook=[Question(question="Could you record her while she cooks, saying what she "
-                                                            "adds and how much (in her own words)?",
-                                                   why="The app needs her cooking talk: foods, amounts, steps.")])
+                      questions_for_cook=[Question(question="Could you record the cook while they cook, saying what "
+                                                            "goes in and how much (in their own words)?",
+                                                   why="The app needs cooking talk: foods, amounts, steps.")])
     dish = dish_in(transcript)
     main = main_food(transcript)
     title = (" ".join(w if w in ("ka", "ki", "ke") else w.capitalize() for w in dish.split()) if dish
-             else f"Dadi's {main.title()} recipe" if main else "Dadi's recipe")
+             else f"{main.title()} recipe" if main else "Home recipe")
     r = Recipe(title=title, language_detected="Hinglish", servings="ask her", total_time=_total_time(steps) or "ask her",
-               winter_note="Written down from her own words, with every amount measured.",
+               winter_note="Written down from the cook's own words, with every amount measured.",
                ingredients=[], steps=steps, confidence="low")
     # the same check fills in every food she named with the kitchen-table amount, and the questions to ask her
     built = [s.instruction for s in r.steps]
@@ -1167,16 +1172,16 @@ def draft(transcript: str, output_language: str = "english") -> Recipe:
             if k in FOODS_HI:
                 ing.name, ing.local_name = FOODS_HI[k], None
         if not dish and main in FOODS_HI:
-            r.title = f"दादी की {FOODS_HI[main]} की रेसिपी"
+            r.title = f"{FOODS_HI[main]} की रेसिपी"
         elif not dish:
-            r.title = "दादी की रेसिपी"
+            r.title = "घर की रेसिपी"
     elif output_language == "hinglish" and not dish:
-        r.title = f"Dadi ki {main.title()} recipe" if main else "Dadi ki recipe"
+        r.title = f"{main.title()} ki recipe" if main else "Ghar ki recipe"
     r.questions_for_cook = _unused(r, units) + _questions(r)
     return r
 
 
-UNUSED_WHY = "She listed it, but no step says when it goes in."
+UNUSED_WHY = "It's in the list, but no step says when it goes in."
 
 
 def _unused(r: Recipe, units: list[list[str]]) -> list:
@@ -1315,7 +1320,7 @@ def _draft_step(number: int, unit: list[str], output_language: str, qty: dict[st
             line = line.rstrip("।.") + (", जब तक घोल आसानी से न बहने लगे।" if hi else ", jab tak batter aasani se na behne lage.")
         if not line and output_language == "hindi":
             foods = ", ".join(dict.fromkeys(FOODS_HI.get(k, k) for k in keys))
-            line = (f"{foods}: जैसा दादी नीचे बताती हैं।" if foods else "जैसा दादी नीचे बताती हैं, वैसे करें।")
+            line = (f"{foods}: जैसा नीचे बताया है।" if foods else "जैसा नीचे बताया है, वैसे करें।")
         elif not line:
             line = said  # Hinglish: her own words already are Hinglish
     return Step(number=number, instruction=line, dadi_quote=said if said != line else None,
@@ -1402,12 +1407,12 @@ def _english_fallback(sentence: str, short: str | None = None) -> str:
     foods = list(dict.fromkeys(FOODS[k].split(" (")[0] for k in keys))
     what = (", ".join(foods[:-1]) + " and " + foods[-1]) if len(foods) > 1 else (foods[0] if foods else "")
     if short:  # "Mix." -> "Mix, as she says below."
-        return short.rstrip(".") + (f" the {what}" if what and what not in short else "") + ", as she says below."
+        return short.rstrip(".") + (f" the {what}" if what and what not in short else "") + ", as said below."
     if what and re.search(r"\b(?:uske|iske|is ke|us ke)\s+sath\b|\bbhi\b", sentence, re.I):
-        return f"Add the {what} too, as she says below."  # "uske sath vanilla bhi": with it, the vanilla too
+        return f"Add the {what} too, as said below."  # "uske sath vanilla bhi": with it, the vanilla too
     if what:
-        return f"Work with the {what}, as she says below."
-    return "Carry on as she says below."
+        return f"Work with the {what}, as said below."
+    return "Carry on as said below."
 
 
 _THICK_IF = re.compile(r"\bagar\s+(batter|ghol|mixture|dough|aata|atta)\s+(?:bahut\s+|zyada\s+)?"

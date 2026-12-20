@@ -20,7 +20,7 @@ def to_markdown(r: Recipe) -> str:
         name = f"{i.name} ({i.local_name})" if i.local_name and i.local_name.lower() not in i.name.lower() else i.name
         line = f"- **{i.quantity}** {name}"
         if i.is_estimate:
-            said = f'she said "{i.original_phrase}"; ' if i.original_phrase else ""
+            said = f'said "{i.original_phrase}"; ' if i.original_phrase else ""
             line += f" _(estimate: {said}{i.estimate_note or 'adjust to taste'})_"
         lines.append(line)
     lines += ["", "## Steps", ""]
@@ -30,7 +30,7 @@ def to_markdown(r: Recipe) -> str:
         if s.sensory_cue:
             lines.append(f"   - 👀 **Ready when:** {s.sensory_cue}")
     if r.dadi_tips:
-        lines += ["", "## Dadi's tips", ""] + [f"- {t}" for t in r.dadi_tips]
+        lines += ["", "## Cook's tips", ""] + [f"- {t}" for t in r.dadi_tips]
     if r.questions_for_cook:
         lines += ["", "## Still to ask", ""] + [f"- {q.question}" for q in r.questions_for_cook]
     return "\n".join(lines) + "\n"
@@ -84,6 +84,11 @@ def _qty_html(quantity: str) -> str:
 _GLYPH = {"1/2": "½", "1/4": "¼", "3/4": "¾"}
 
 
+def _needs_words(instruction: str) -> bool:
+    """A step that says 'as said below' only makes sense with the cook's words under it."""
+    return "said below" in instruction or "नीचे बताया" in instruction
+
+
 def _serves(r: Recipe) -> str:
     return "" if r.servings.strip().lower() in ("ask her", "-", "", "unknown") else f"🍽 Serves {_e(r.servings)} &nbsp;·&nbsp; "
 
@@ -94,7 +99,7 @@ def card_html(r: Recipe, quotes: bool = False) -> str:
     est = sum(i.is_estimate for i in r.ingredients)
     ings = "".join(
         f'<div class="ing"><div>{_e(i.name)}{_local(i)}'
-        + (f'<br><span class="said">she said "{_e(i.original_phrase)}"'
+        + (f'<br><span class="said">said "{_e(i.original_phrase)}"'
            + (f" · {_e(i.estimate_note)}" if i.estimate_note else "") + "</span>"
            if i.is_estimate and i.original_phrase else
            (f'<br><span class="said">{_e(i.estimate_note)}</span>' if i.is_estimate and i.estimate_note else ""))
@@ -106,23 +111,23 @@ def card_html(r: Recipe, quotes: bool = False) -> str:
         + (f' <span class="meta">· {_e(HEAT[s.heat])}</span>' if HEAT.get(s.heat) else "")
         + (f' <span class="meta">· ⏱ {_e(s.time_hint)}</span>' if s.time_hint else "")
         + (f'<div class="cue">👀 <b>Ready when:</b> {_e(s.sensory_cue)}</div>' if s.sensory_cue else "")
-        + (f'<div class="quote">🗣️ "{_e(s.dadi_quote)}"</div>' if quotes and s.dadi_quote else "")
+        + (f'<div class="quote">🗣️ "{_e(s.dadi_quote)}"</div>' if s.dadi_quote and (quotes or _needs_words(s.instruction)) else "")
         + ('<div class="unclear">⚠️ This part wasn\'t clear in the recording. See the questions below.</div>' if s.unclear else "")
         + "</div>" for s in r.steps)
     tips = ("".join(f"<p>💛 {_e(t)}</p>" for t in r.dadi_tips))
     # a food in the list that no step uses: say so right under the steps, not only in the Ask tab
-    unused = [q.question for q in r.questions_for_cook if q.why.startswith("She listed it, but no step")]
+    unused = [q.question for q in r.questions_for_cook if q.why.startswith("It's in the list, but no step")]
     if unused:
         steps += ('<div class="unclear">⚠️ ' + "<br>⚠️ ".join(_e(q) for q in unused)
-                  + " She didn't say. Ask her before you start.</div>")
+                  + " It wasn't said. Ask the cook before you start.</div>")
     return (
         f'<div class="card"><h2 style="margin-top:0">{_e(r.title)}</h2>'
         f'<p class="winter">{_e(r.winter_note)}</p>'
         f'<p class="meta">{_serves(r)}⏱ {_e(r.total_time)} &nbsp;·&nbsp; '
-        f'🗣 she spoke {_e(r.language_detected)} &nbsp;·&nbsp; {est} amounts estimated</p></div>'
+        f'🗣 spoken in {_e(r.language_detected)} &nbsp;·&nbsp; {est} amounts estimated</p></div>'
         f'<div class="card"><h3 style="margin-top:0">Ingredients</h3>{ings}</div>'
         f'<div class="card"><h3 style="margin-top:0">Steps</h3>{steps}</div>'
-        + (f'<div class="card"><h3 style="margin-top:0">Dadi\'s secrets</h3>{tips}</div>' if tips else "")
+        + (f'<div class="card"><h3 style="margin-top:0">Cook\'s secrets</h3>{tips}</div>' if tips else "")
     )
 
 

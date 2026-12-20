@@ -28,7 +28,7 @@ class Step(BaseModel):
 
 class Question(BaseModel):
     step_number: int | None = Field(default=None, description="Which step it is about, if any")
-    question: str = Field(description="A simple question to ask the cook, in Hinglish, e.g. 'Dadi, doodh kitna daala tha?'")
+    question: str = Field(description="A simple question to ask the cook, in Hinglish, e.g. 'Doodh kitna daala tha?'")
     why: str = Field(description="Why it matters for a first-timer")
 
 

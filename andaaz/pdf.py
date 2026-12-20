@@ -106,7 +106,7 @@ def recipe_pdf(r: Recipe) -> bytes:
         pdf.ln(2)
 
     if r.dadi_tips:
-        heading("Dadi's secrets")
+        heading("Cook's secrets")
         pdf.set_font("noto", size=10.5)
         pdf.set_text_color(*BROWN)
         for tip in r.dadi_tips:

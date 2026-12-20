@@ -26,12 +26,12 @@ def mock_recipe(*_a, answers: dict | None = None, **_k) -> tuple[Recipe, str]:
                         is_estimate=False) if not answers else
              Ingredient(name="Sugar", local_name="cheeni", quantity="200 g", is_estimate=False))
     r = Recipe(
-        title="Dadi ka Gajar ka Halwa",
+        title="Gajar ka Halwa",
         cook_name="Dadi",
         language_detected="Hinglish",
         servings="5-6 people",
         total_time="about 1 hr 15 min",
-        winter_note="Red Delhi carrots only come in winter, and this is what dadi makes on the first cold night.",
+        winter_note="Red Delhi carrots only come in winter, and this is what the family makes on the first cold night.",
         ingredients=[
             Ingredient(name="Red Delhi carrots", local_name="gajar", quantity="1 kg", is_estimate=False),
             Ingredient(name="Full cream milk", local_name="doodh", quantity="1 litre", is_estimate=False),
@@ -63,9 +63,9 @@ def mock_recipe(*_a, answers: dict | None = None, **_k) -> tuple[Recipe, str]:
         dadi_tips=["Only red winter carrots give the real sweetness.", "Never leave it once the milk goes in.",
                    "Eat it hot, sitting in a razai on a cold night."],
         questions_for_cook=[] if answers else [
-            Question(step_number=6, question="Dadi, mawa kitna daalna hai, aur kab? Ghee ke saath ya end mein?",
+            Question(step_number=6, question="Mawa kitna daalna hai, aur kab? Ghee ke saath ya end mein?",
                      why="Khoya changes the texture; adding it at the wrong time can make it grainy."),
-            Question(step_number=2, question="Dadi, kadhai kaunsi? Lohe ki ya non-stick?",
+            Question(step_number=2, question="Kadhai kaunsi? Lohe ki ya non-stick?",
                      why="An iron kadhai darkens the halwa and needs more stirring."),
             Question(step_number=4, question="Ek katori cheeni se bahut meetha toh nahi hoga?",
                      why="Sweetness is the most common thing first-timers get wrong."),

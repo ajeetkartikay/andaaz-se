@@ -1,4 +1,4 @@
-"""Andaaz Se — turn dadi's voice note into a recipe anyone can follow.
+"""Andaaz Se — turn a home cook's voice note into a recipe anyone can follow.
 
 Run:  streamlit run app.py
 Try the UI without AWS:  ANDAAZ_MOCK=1 streamlit run app.py
@@ -15,7 +15,7 @@ from andaaz import render
 from andaaz.config import settings
 from andaaz.schema import Recipe
 
-st.set_page_config(page_title="Andaaz Se · Dadi ka andaaz, ab recipe mein", page_icon="🥕", layout="centered",
+st.set_page_config(page_title="Andaaz Se · Ghar ka andaaz, ab recipe mein", page_icon="🥕", layout="centered",
                    initial_sidebar_state="collapsed")
 APP_CSS = Path(render.__file__).with_name("app.css").read_text(encoding="utf-8")  # phone-app look
 st.markdown(f"<style>{render.CSS}{APP_CSS}</style>", unsafe_allow_html=True)
@@ -94,7 +94,7 @@ view = ss.view
 mode_chip = "Demo" if settings.mock else "On this laptop" if settings.local else "Live on AWS"
 st.markdown(
     '<div class="appbar"><div class="logo">🥕</div>'
-    '<div><div class="t">Andaaz Se</div><div class="s">Dadi ka andaaz, ab recipe mein</div></div>'
+    '<div><div class="t">Andaaz Se</div><div class="s">Ghar ka andaaz, ab recipe mein</div></div>'
     f'<div class="chip">● {mode_chip}</div></div>',
     unsafe_allow_html=True)
 
@@ -112,10 +112,10 @@ def load_sample() -> None:
 # ================= Screen 1: voice note =================
 if view == 1:
     st.markdown(
-        '<div class="welcome"><div class="big-emoji">👵🏽</div>'
-        "<h2>Dadi doesn't measure.<br>She just knows.</h2>"
-        "<p>Record her cooking. Get a recipe.</p></div>", unsafe_allow_html=True)
-    st.button("🥕  Try dadi's gajar ka halwa  ›", key="tile_sample", on_click=load_sample, use_container_width=True)
+        '<div class="welcome"><div class="big-emoji">🍲</div>'
+        "<h2>Home cooks don't measure.<br>They just know.</h2>"
+        "<p>Record anyone cooking. Get a recipe.</p></div>", unsafe_allow_html=True)
+    st.button("🥕  Try a sample: gajar ka halwa  ›", key="tile_sample", on_click=load_sample, use_container_width=True)
 
     tab_rec, tab_up, tab_text = st.tabs(["🎙️ Record", "📁 Upload", "⌨️ Type"])
     audio, name = None, None
@@ -146,10 +146,10 @@ if view == 1:
             ss.view = 2
             st.rerun()
 
-    lang = st.segmented_control("She speaks", ["auto", "hindi", "english"], default="auto", key="speaks",
+    lang = st.segmented_control("Spoken in", ["auto", "hindi", "english"], default="auto", key="speaks",
                                 format_func={"auto": "Hinglish", "hindi": "Hindi", "english": "English"}.get) or "auto"
-    st.caption({"auto": "She mixes Hindi and English words, like most of us.", "hindi": "She speaks only Hindi.",
-                "english": "She speaks English."}[lang] + " This only helps us hear her right.")
+    st.caption({"auto": "Hindi and English words mixed, like most of us.", "hindi": "Only Hindi.",
+                "english": "Only English."}[lang] + " This only helps us hear it right.")
     if st.button("🎧 Listen", type="primary", disabled=audio is None and not settings.mock,
                  use_container_width=True, key="listen"):
         with st.status("Listening...", expanded=True) as status:
@@ -208,7 +208,7 @@ else:
     st.button("‹ Edit what we heard", type="tertiary", on_click=go, args=(2,))
     n_q = len(r.questions_for_cook)
     if ss.model.startswith("kitchen table"):
-        st.markdown('<span class="draft-note">Draft · written from her own words</span>', unsafe_allow_html=True)
+        st.markdown("<span class='draft-note'>Draft · written from the cook's own words</span>", unsafe_allow_html=True)
     t_card, t_cook, t_ask, t_dec = st.tabs(["📖 Recipe", "👩‍🍳 Cook",
                                             f"🙋 Ask · {n_q}" if n_q else "🙋 Ask ✓", "🔍 Decoder"])
 
@@ -255,6 +255,8 @@ else:
                 f'<div class="big">{html.escape(s.instruction)}</div>'
                 + (f'<div class="cue" style="margin-left:0">👀 <b>Ready when:</b> {html.escape(s.sensory_cue)}</div>'
                    if s.sensory_cue else "")
+                + (f'<div class="quote" style="margin-left:0">🗣️ "{html.escape(s.dadi_quote)}"</div>'
+                   if s.dadi_quote and render._needs_words(s.instruction) else "")
                 + "</div>", unsafe_allow_html=True)
             # hands-free: each step is read out as soon as it shows (turn it off with the switch)
             auto = st.toggle("🔊 Read each step aloud", value=True, key="auto_read")
@@ -293,7 +295,7 @@ else:
 
     with t_ask:
         if n_q:
-            st.markdown('<div class="screen-p">Call dadi, type her answers, the recipe updates.</div>',
+            st.markdown('<div class="screen-p">Call the cook, type their answers, the recipe updates.</div>',
                         unsafe_allow_html=True)
             with st.form("ask_dadi"):
                 answers = {q.question: st.text_input(q.question, help=q.why, key=f"q{n}")

@@ -55,7 +55,7 @@ def test_parse_transcript():
 def test_render_mock_recipe():
     r, _ = mock_recipe()
     md = render.to_markdown(r)
-    assert "# Dadi ka Gajar ka Halwa" in md and "estimate" in md and "Ready when" in md
+    assert "# Gajar ka Halwa" in md and "estimate" in md and "Ready when" in md
     assert "Made with Andaaz Se" in render.to_whatsapp(r)
     r2, _ = mock_recipe(answers={"q": "a"})
     assert not r2.questions_for_cook
@@ -569,7 +569,7 @@ def test_real_whisper_output_with_commas_and_misspellings():
                  dict(instruction="Add 3/4 cup of water.", dadi_quote="paani aur aadhe katori, cheeni daalo")])
     r.title = "Kadhai Makhani"
     out = kitchen.clean(r, WHISPER_SUJI, "english")
-    assert out.title == "Dadi's Suji recipe"
+    assert out.title == "Suji recipe"
     names = [i.name for i in out.ingredients]
     assert names[0] == "Ghee" and "Semolina" in names[1] and "(semolina)" not in names[1]
     assert names[-1].startswith("Water") or "Water" in names                      # her amount, so listed
@@ -875,9 +875,9 @@ def test_every_english_draft_step_is_in_english():
 
 
 def test_english_fallback_uses_only_what_she_named():
-    assert kitchen._english_fallback("Phir thoda sa ghee aur gajar") == "Work with the ghee and carrots, as she says below."
-    assert kitchen._english_fallback("bas ho gaya") == "Carry on as she says below."
-    assert kitchen._english_fallback("bas", "Mix.") == "Mix, as she says below."
+    assert kitchen._english_fallback("Phir thoda sa ghee aur gajar") == "Work with the ghee and carrots, as said below."
+    assert kitchen._english_fallback("bas ho gaya") == "Carry on as said below."
+    assert kitchen._english_fallback("bas", "Mix.") == "Mix, as said below."
 
 
 def test_recipe_pdf_in_english_and_hindi():
@@ -975,7 +975,7 @@ def test_card_hides_unknown_servings_and_stacks_amounts():
     html = card_html(r)
     assert "Serves ask her" not in html and "Serves ask her" not in to_whatsapp(r)
     assert "1-2 tbsp" in html and "<br>+ 3 to 4½ tbsp" in html                    # one amount per line
-    assert "she spoke Hinglish" in html
+    assert "spoken in Hinglish" in html
     assert "English letters" in LANG_HINT["hinglish"] and "Hindi letters" in LANG_HINT["hindi"]
 
 
@@ -1120,4 +1120,23 @@ def test_her_words_only_when_asked_for():
     assert said not in to_markdown(r)
     assert recipe_pdf(r)[:4] == b"%PDF"
     app = (Path(__file__).parent.parent / "app.py").read_text(encoding="utf-8")
-    assert "Show the cook's own words" in app and 'class="quote" style="margin-left:0"' not in app   # not in Cook mode
+    assert "Show the cook's own words" in app and "render._needs_words(s.instruction)" in app   # Cook mode: only when needed
+
+
+def test_nobody_is_assumed_to_be_dadi():
+    """Anyone can send a recipe: no 'Dadi' in titles, questions or labels the app writes itself."""
+    from andaaz.render import card_html
+    for lang in ("english", "hinglish", "hindi"):
+        r = kitchen.draft(GAJAR, lang)
+        text = r.title + " " + r.winter_note + " " + " ".join(q.question for q in r.questions_for_cook) + card_html(r)
+        assert "dadi" not in text.lower() and "दादी" not in text and " she " not in text.lower(), lang
+    assert kitchen.draft(GAJAR, "hindi").title == "गाजर की रेसिपी"
+    llm = kitchen.draft(GAJAR, "english").model_copy(update={"title": "Dadi's Gajar ka Halwa"})
+    assert kitchen.clean(llm, GAJAR, "english", strict=False).title == "Gajar ka Halwa"
+    app = (Path(__file__).parent.parent / "app.py").read_text(encoding="utf-8")
+    assert "Dadi doesn't measure" not in app and "Call dadi" not in app and "Try a sample" in app
+
+
+def test_app_py_compiles():
+    import ast
+    ast.parse((Path(__file__).parent.parent / "app.py").read_text(encoding="utf-8"))
