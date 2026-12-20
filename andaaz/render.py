@@ -110,6 +110,11 @@ def card_html(r: Recipe) -> str:
         + ('<div class="unclear">⚠️ This part wasn\'t clear in the recording. See the questions below.</div>' if s.unclear else "")
         + "</div>" for s in r.steps)
     tips = ("".join(f"<p>💛 {_e(t)}</p>" for t in r.dadi_tips))
+    # a food in the list that no step uses: say so right under the steps, not only in the Ask tab
+    unused = [q.question for q in r.questions_for_cook if q.why.startswith("She listed it, but no step")]
+    if unused:
+        steps += ('<div class="unclear">⚠️ ' + "<br>⚠️ ".join(_e(q) for q in unused)
+                  + " She didn't say. Ask her before you start.</div>")
     return (
         f'<div class="card"><h2 style="margin-top:0">{_e(r.title)}</h2>'
         f'<p class="winter">{_e(r.winter_note)}</p>'

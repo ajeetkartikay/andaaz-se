@@ -4,3 +4,4 @@ streamlit>=1.45
 pydantic>=2
 fpdf2>=2.8
 uharfbuzz>=0.40
+av>=11            # reads any phone voice note (WhatsApp .opus, .aac, .3gp) and converts it

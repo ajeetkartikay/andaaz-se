@@ -124,11 +124,17 @@ if view == 1:
         if rec:
             audio, name = rec.getvalue(), "recording.wav"
     with tab_up:
-        up = st.file_uploader("Upload", label_visibility="collapsed",
-                              type=["mp3", "m4a", "mp4", "wav", "flac", "ogg", "opus", "amr", "webm"])
-        st.caption("Voice notes, WhatsApp audio or video. On Android: tap **Files**, then the **Recordings** folder.")
+        # No file-type filter: phone pickers grey out WhatsApp's .opus notes when the page lists types.
+        # andaaz.audio checks what the file really is, and converts what Transcribe can't read.
+        up = st.file_uploader("Upload", label_visibility="collapsed")
+        st.caption("**WhatsApp voice note:** in the chat, long-press it, tap Share, and save it to Drive. "
+                   "Then tap Upload › Drive and pick it. Phone recordings are in Files › **Recordings**.")
         if up:
-            audio, name = up.getvalue(), up.name
+            from andaaz.audio import prepare
+            try:
+                audio, name = prepare(up.getvalue(), up.name)
+            except ValueError as e:
+                st.error(str(e))
     with tab_text:
         typed = st.text_area("Type", height=140, label_visibility="collapsed",
                              placeholder="Pehle gajar dho ke kaddukas kar le...")

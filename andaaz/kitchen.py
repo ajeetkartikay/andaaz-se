@@ -1125,6 +1125,9 @@ def draft(transcript: str, output_language: str = "english") -> Recipe:
         else:
             units[-1].append(x)
     steps = [_draft_step(i + 1, u, output_language) for i, u in enumerate(units)]
+    qty_of_step = _amounts_for_steps(transcript, units, steps, output_language)
+    if any(qty_of_step):
+        steps = [_draft_step(i + 1, u, output_language, q) for i, (u, q) in enumerate(zip(units, qty_of_step))]
     if done:
         steps.append(Step(number=len(steps) + 1,
                           instruction={"english": "It's ready.", "hindi": "तैयार है।"}.get(output_language, "Taiyaar hai."),
@@ -1145,7 +1148,11 @@ def draft(transcript: str, output_language: str = "english") -> Recipe:
                winter_note="Written down from her own words, with every amount measured.",
                ingredients=[], steps=steps, confidence="low")
     # the same check fills in every food she named with the kitchen-table amount, and the questions to ask her
+    built = [s.instruction for s in r.steps]
     r = clean(r, transcript, output_language, strict=False)
+    if len(r.steps) == len(built):  # draft steps are read from her words already: keep them as built
+        for s, line in zip(r.steps, built):
+            s.instruction = line
     if output_language == "hindi":  # Devanagari all the way: "Gajar" -> "गाजर"
         from .draft_lang import FOODS_HI
         for ing in r.ingredients:
@@ -1158,14 +1165,78 @@ def draft(transcript: str, output_language: str = "english") -> Recipe:
             r.title = "दादी की रेसिपी"
     elif output_language == "hinglish" and not dish:
         r.title = f"Dadi ki {main.title()} recipe" if main else "Dadi ki recipe"
-    r.questions_for_cook = _questions(r)
+    r.questions_for_cook = _unused(r, units) + _questions(r)
     return r
+
+
+UNUSED_WHY = "She listed it, but no step says when it goes in."
+
+
+def _unused(r: Recipe, units: list[list[str]]) -> list:
+    """'½ cup cooking oil' in her list but in no step: a first-time cook would be stuck. Ask her, first."""
+    from .schema import Question
+    from .translit import has_devanagari
+    used = {FOODS[k].split(" (")[0] for u in units for k in _keys_named(" ".join(u))}
+    out = []
+    for ing in r.ingredients:
+        keys = food_keys(f"{ing.name} {ing.local_name or ''}") or [k for k, v in _FOODS_HI_ITEMS() if v == ing.name]
+        names = {FOODS[k].split(" (")[0] for k in keys}
+        if names and not names & used and "water" not in names:
+            q = re.sub(r"\s*\(~[^)]*\)", "", ing.quantity)
+            text = (f"{ing.name} ({q}) कब डालना है?" if has_devanagari(ing.name) else
+                    f"When does the {ing.name[:1].lower() + ing.name[1:]} ({q}) go in?")
+            out.append(Question(question=text, why=UNUSED_WHY))
+    return out
+
+
+def _FOODS_HI_ITEMS():
+    from .draft_lang import FOODS_HI
+    return [(k, v) for k, v in FOODS_HI.items() if k in FOODS]
+
+
+def _amounts_for_steps(transcript: str, units: list[list[str]], steps: list, output_language: str) -> list[dict]:
+    """Which amount goes in which step: the first step that works with a food gets its amount; a food
+    added twice ("thoda sa ghee" now, "do teen bade chammach" later) gets one part in each step."""
+    trial = Recipe(title="x", language_detected="Hinglish", servings="-", total_time="-", winter_note="-",
+                   ingredients=[], steps=steps, confidence="low")
+    ings = clean(trial, transcript, "english", strict=False).ingredients
+    parts: dict[str, list[str]] = {}
+    for ing in ings:
+        if not _SANE_QTY.search(ing.quantity) or ing.quantity in ("to taste", "ask her"):
+            continue
+        about = {"english": "about ", "hindi": "लगभग "}.get(output_language, "lagbhag ") if ing.is_estimate else ""
+        qs = [re.sub(r"\s*\(~[^)]*\)", "", p).removesuffix(" later").strip()
+              for p in ing.quantity.removesuffix(" later").split(" + ")]
+        if output_language == "hindi":
+            qs = [_hindi_units(q) for q in qs]
+        for k in food_keys(f"{ing.name} {ing.local_name or ''}"):
+            parts.setdefault(FOODS[k].split(" (")[0], [about + q for q in qs])
+    out = []
+    for u in units:
+        q = {}
+        if _verbs(u[0]):
+            for k in _keys_named(u[0]):
+                name = FOODS[k].split(" (")[0]
+                if parts.get(name):
+                    q[name] = parts[name].pop(0)
+        out.append(q)
+    return out
+
+
+_HI_UNITS = [("tbsp", "बड़े चम्मच"), ("tsp", "छोटे चम्मच"), ("cups", "कप"), ("cup", "कप"), ("kg", "किलो"),
+             ("litre", "लीटर"), ("drops", "बूँद"), ("to", "से"), ("pinch", "चुटकी"), ("g", "ग्राम"), ("ml", "मिली")]
+
+
+def _hindi_units(q: str) -> str:
+    for en, hi in _HI_UNITS:
+        q = re.sub(rf"\b{en}\b", hi, q)
+    return q
 
 
 _HI_STATE = {"fluffy": "फूला हुआ", "smooth": "चिकना", "soft": "नरम", "golden": "सुनहरा", "light": "हल्का"}
 
 
-def _draft_step(number: int, unit: list[str], output_language: str):
+def _draft_step(number: int, unit: list[str], output_language: str, qty: dict[str, str] | None = None):
     """One step from one of her actions, plus the sentences about it that follow (her 'ready when', her tips)."""
     from .draft_lang import FOODS_HI, local_step, toothpick
     from .schema import Step
@@ -1184,7 +1255,7 @@ def _draft_step(number: int, unit: list[str], output_language: str):
     time = spoken_time(head) or spoken_time(whole)
     said = whole[:1].upper() + whole[1:]
     if output_language == "english":
-        line = _english_step(head)
+        line = _english_step(head, qty)
         if not line or len(line.split()) < 2:
             line = _english_fallback(head, line)  # every step reads in English; her words stay below it
     else:
@@ -1214,6 +1285,9 @@ def _draft_step(number: int, unit: list[str], output_language: str):
             extra.append(f"{temp.group(1)}°C पर" if hi else f"{temp.group(1)}°C par")
         if m := re.search(r"\b(fluffy|smooth|soft|golden|light)\s+hone\s+tak\b", hlow):
             extra.append(f"{_HI_STATE[m.group(1)]} होने तक" if hi else f"{m.group(1)} hone tak")
+        if _THICK_IF.search(hlow):
+            extra.insert(0, "")  # placeholder keeps order simple; the condition goes in front below
+            extra.pop(0)
         line = toothpick(head, output_language, time) or local_step(verbs, keys, output_language, heat=heat,
                           time=time if verbs and verbs[-1] in ("bake", "boil", "roast", "cook", "stir", "fry", "soak") else None,
                           again=bool(re.search(r"\bphir se\b(?!\s+patla)", hlow)),
@@ -1221,7 +1295,13 @@ def _draft_step(number: int, unit: list[str], output_language: str):
                           keep=bool(re.search(r"chalaa?te\s+(?:reh|raho|rahe|rahen|rahiye)|lagaa?taa?r", hlow)),
                           where=(("कड़ाही में" if output_language == "hindi" else "Kadhai mein")
                                  if re.search(r"\b(?:kadhai|kadai|kadhaai)\s+(?:mein|men|me)\b", hlow) else where),
-                          what=what, extra=tuple(extra))
+                          what=what, extra=tuple(extra),
+                          qty={k: qty[FOODS[k].split(" (")[0]] for k in keys if qty and FOODS[k].split(" (")[0] in qty})
+        if line and (c := _THICK_IF.search(hlow)) and not toothpick(head, output_language, time):
+            line = (f"अगर {'घोल' if c.group(1) in ('batter', 'ghol') else c.group(1)} गाढ़ा हो तो " if hi
+                    else f"Agar {c.group(1)} thick ho to ") + line[:1].lower() + line[1:]
+        if line and _FLOWY.search(hlow):
+            line = line.rstrip("।.") + (", जब तक घोल आसानी से न बहने लगे।" if hi else ", jab tak batter aasani se na behne lage.")
         if not line and output_language == "hindi":
             foods = ", ".join(dict.fromkeys(FOODS_HI.get(k, k) for k in keys))
             line = (f"{foods}: जैसा दादी नीचे बताती हैं।" if foods else "जैसा दादी नीचे बताती हैं, वैसे करें।")
@@ -1314,6 +1394,11 @@ def _english_fallback(sentence: str, short: str | None = None) -> str:
     return "Carry on as she says below."
 
 
+_THICK_IF = re.compile(r"\bagar\s+(batter|ghol|mixture|dough|aata|atta)\s+(?:bahut\s+|zyada\s+)?"
+                       r"(?:thik|thick|gaa?dha|gaa?rha|sakht)\s+(?:ho|hai|lage)\b")
+_FLOWY = re.compile(r"\b(?:phloi|phlowi|flowy|flowi|flowing|behta|bahta)\s+batter\s+hone\s+tak\b")
+
+
 def _verbs(sentence: str) -> list[str]:
     """Her actions in this sentence, as English verbs, in the order she does them."""
     low = sentence.lower()
@@ -1324,6 +1409,8 @@ def _verbs(sentence: str) -> list[str]:
                 continue  # "daal kar ... chhan len": the sifting is the step; "upar se kaju daal": top with
             hits.append((m.start(), verb))
     verbs = [v for _, v in sorted(hits)]
+    if "fold in" in verbs and "mix" in verbs:  # "cut and fold method se milaen": folding is the mixing
+        verbs = [v for v in verbs if v != "mix"]
     if "add" in verbs and len(verbs) > 1:  # "daal kar milaen": add, then mix
         verbs = ["add"] + [v for v in verbs if v != "add"]
     if not verbs and (keys := food_keys(sentence)) and (
@@ -1338,7 +1425,7 @@ def _keys_named(sentence: str) -> list[str]:
     return [k for k in food_keys(sentence) if k not in negated(sentence)]
 
 
-def _english_step(sentence: str) -> str | None:
+def _english_step(sentence: str, qty: dict[str, str] | None = None) -> str | None:
     """'Batter ko taip taip karen aur 180°C par preheated oven men 25 minute tak bek karen' ->
     'Tap and bake at 180°C for 25 min.'  Only words read from her sentence: her foods, actions, heat and time."""
     low = sentence.lower()
@@ -1362,6 +1449,10 @@ def _english_step(sentence: str) -> str | None:
         what = "the dry ingredients" + (" into the batter" if re.search(r"\bbatter\b", low) else "")
     elif not what and re.search(r"\bbatter\b", low):
         what = "the batter"
+    elif what and qty and any(f in qty for f in foods):
+        # a first-time cook needs the amount right in the step: "Add 1/2 cup milk", not "Add the milk"
+        items = [f"{qty[f]} {f}" if f in qty else f"the {f}" for f in foods]
+        what = (", ".join(items[:-1]) + " and " + items[-1]) if len(items) > 1 else items[0]
     elif what:
         what = "the " + what
     elif re.search(r"\b(?:isko|isse|ise|usko|inko|unko)\b", low):
@@ -1369,12 +1460,20 @@ def _english_step(sentence: str) -> str | None:
     acts = list(verbs[:2])
     if acts[0] == "stir" and re.search(r"chalaa?te\s+(?:reh|raho|rahe|rahen|rahiye)|lagaa?taa?r", low):
         acts[0] = "keep stirring"  # "chalate reh": don't stop
+    if acts == ["fold in"]:
+        acts = ["gently fold"]
+    if acts == ["add"] and not what and re.search(r"cake tin|\btin\b|\bmould\b|\btray\b", low):
+        acts, what = ["pour"], "the batter"  # "cake tin ... usme dalen": the batter goes in
     if acts == ["top with"] and not what:
         acts = ["top it"]
     line = " and ".join(acts)
     line = line[:1].upper() + line[1:] + (f" {what}" if what else "")
     if "grate" in verbs and re.search(r"mot[ie]\s+(?:wali|wale|waali)?\s*(?:side|taraf)", low):
         line += " on the coarse side"
+    if c := _THICK_IF.search(low):  # "agar batter thick ho to ... milk daalo": only if it's thick
+        line = f"If the {c.group(1)} is too thick, " + line[:1].lower() + line[1:]
+    if _FLOWY.search(low):
+        line += ", until it flows smoothly off the spoon"
     if re.search(r"\bphir se\b", low) and not re.search(r"phir se\s+patla", low):
         line += " again"  # "phir se bhoon": roast again
     if verbs[-1] == "serve" and re.search(r"garam[ -]garam|\bgaram\b|\bhot\b", low):

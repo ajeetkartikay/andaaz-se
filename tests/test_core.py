@@ -843,8 +843,8 @@ def test_english_draft_steps_read_from_her_words():
     raw = (Path(__file__).parent / "data" / "eggless_cake_transcribe.txt").read_text(encoding="utf-8")
     r = kitchen.draft(kitchen.punctuate(to_roman(raw)), "english")
     lines = [s.instruction for s in r.steps]
-    assert lines[0] == "Sift the refined flour, baking powder and baking soda into a bowl."
-    assert lines[1].startswith("Whisk the powdered sugar") and "until fluffy" in lines[1]
+    assert lines[0] == "Sift 1 1/2 cup refined flour, 1/2 tsp baking powder and 1/4 tsp baking soda into a bowl."
+    assert lines[1].startswith("Whisk about 1 cup powdered sugar, 1/2 cup milk") and "until fluffy" in lines[1]
     assert any("at 180°C for 25 min" in x and "preheated oven" in x for x in lines)
     assert any(x.startswith("If the toothpick comes out clean") and "5 min more" in x for x in lines)
     assert all(s.dadi_quote for s in r.steps if s.instruction != s.dadi_quote and s.instruction[:5] != "Phir ")
@@ -855,7 +855,7 @@ def test_english_draft_steps_read_from_her_words():
     assert chai.steps[0].instruction.startswith("When the colour turns")
     hinglish = kitchen.draft(kitchen.punctuate(to_roman(raw)), "hinglish")
     # Hinglish: a clean instruction in Roman letters, her own words kept right under it
-    assert hinglish.steps[0].instruction == "Maida, baking powder aur baking soda chhaan lo."
+    assert hinglish.steps[0].instruction == "1 1/2 cup maida, 1/2 tsp baking powder aur 1/4 tsp baking soda chhaan lo."
     assert hinglish.steps[0].dadi_quote.startswith("Pehle maida")
 
 
@@ -932,9 +932,9 @@ def test_hinglish_and_hindi_really_differ():
     """Recipe in Hinglish = Hindi in English letters; हिंदी = Hindi in Hindi letters. Not her raw sentences."""
     from andaaz.translit import has_devanagari
     en, hg, hi = (kitchen.draft(GAJAR, x) for x in ("english", "hinglish", "hindi"))
-    assert en.steps[0].instruction == "Wash and peel the carrots."
-    assert hg.steps[0].instruction == "Gajar dho lo aur chheel lo."
-    assert hi.steps[0].instruction == "गाजर धो लें और छील लें।"
+    assert en.steps[0].instruction == "Wash and peel 1 kg carrots."
+    assert hg.steps[0].instruction == "1 kg gajar dho lo aur chheel lo."
+    assert hi.steps[0].instruction == "1 किलो गाजर धो लें और छील लें।"
     assert all(not has_devanagari(s.instruction) for s in hg.steps)
     assert all(not has_devanagari(s.sensory_cue or "x") for s in hg.steps)       # Hinglish 'ready when' too
     assert all(has_devanagari(s.instruction) for s in hi.steps)
@@ -962,7 +962,7 @@ def test_every_draft_step_is_something_to_do():
     assert lines[3].startswith("Add and roast the carrots on medium heat for 10-15 min, until")   # "jab tak" = until
     stir = next(s for s in r.steps if s.instruction.startswith("Keep stirring"))
     assert "doesn't stick" in stir.instruction and stir.sensory_cue == "The liquid has dried up"
-    assert "Roast again." in lines and "Top with the cashews, almonds and raisins." in lines
+    assert "Roast again." in lines and "Top with about 1/4 cup cashews, about 1/4 cup almonds and about 1/4 cup raisins." in lines
     assert lines[-1] == "Serve hot."
     said = " ".join(s.dadi_quote or s.instruction for s in r.steps)
     for sentence in re.split(r"(?<=[.!?])\s+", GAJAR.strip()):                    # nothing she said is lost
@@ -987,3 +987,84 @@ def test_typed_note_without_full_stops_and_ingredient_named_like_the_dish():
         assert len(r.steps) == 5, lang
         assert any("chai patti" in (i.name + " " + (i.local_name or "")).lower() for i in r.ingredients), lang
     assert any("चाय" in i.name for i in kitchen.draft(t, "hindi").ingredients)
+
+
+# ---- v27: her mom's WhatsApp note, and steps a first-time cook can follow --------------------
+def _tone_wav(seconds=0.3):
+    import io as _io
+    import math
+    import struct
+    import wave
+    buf = _io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
+        w.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(i / 8))) for i in range(int(16000 * seconds))))
+    return buf.getvalue()
+
+
+def _encode(fmt: str, codec: str) -> bytes:
+    import io as _io
+    import av
+    src = av.open(_io.BytesIO(_tone_wav()))
+    out = _io.BytesIO()
+    dst = av.open(out, mode="w", format=fmt)
+    stream = dst.add_stream(codec, rate=16000 if codec != "aac" else 44100)
+    for frame in src.decode(audio=0):
+        frame.pts = None
+        for p in stream.encode(frame):
+            dst.mux(p)
+    for p in stream.encode(None):
+        dst.mux(p)
+    dst.close()
+    return out.getvalue()
+
+
+def test_whatsapp_voice_notes_upload_from_a_phone():
+    from andaaz.audio import prepare, sniff
+    from andaaz.transcribe import media_format
+    opus = _encode("ogg", "libopus")
+    assert sniff(opus) == "ogg"
+    data, name = prepare(opus, "PTT-20261220-WA0003.opus")             # WhatsApp's own name
+    assert data == opus and media_format(name) == "ogg"
+    assert prepare(opus, "voice note")[1].endswith(".ogg")              # saved from a share sheet, no extension
+    aac = _encode("adts", "aac")                                        # forwarded audio, Transcribe can't read .aac
+    assert sniff(aac) == "aac"
+    data, name = prepare(aac, "audio.aac")
+    assert name == "audio.wav" and data[:4] == b"RIFF"
+    for bad in (b"", b"not audio at all, just text"):
+        with pytest.raises(ValueError):
+            prepare(bad, "x.txt")
+
+
+def test_every_step_says_how_much_for_a_first_time_cook():
+    from andaaz.translit import to_roman
+    raw = (Path(__file__).parent / "data" / "eggless_cake_anu_said.txt").read_text(encoding="utf-8")
+    cake = [s.instruction for s in kitchen.draft(kitchen.punctuate(to_roman(raw)), "english").steps]
+    assert cake[0].startswith("Sift 1 1/2 cup refined flour, 1/2 tsp baking powder and 1/4 tsp baking soda")
+    assert "1/2 cup milk" in cake[1]
+    assert "Mix 8 to 10 drops vanilla essence." in cake
+    gajar = [s.instruction for s in kitchen.draft(GAJAR, "english").steps]
+    assert "Add about 1-2 tbsp ghee to the kadhai." in gajar                       # "thoda sa ghee" now...
+    assert any(x.startswith("Add about 3 to 4 1/2 tbsp ghee") for x in gajar)    # ...the rest later
+    assert "Add 1 litre milk." in gajar and "Add about 3/4 cup sugar." in gajar
+    hi = [s.instruction for s in kitchen.draft(GAJAR, "hindi").steps]
+    assert hi[0] == "1 किलो गाजर धो लें और छील लें।" and "लगभग 3/4 कप चीनी डालें।" in hi
+
+
+def test_food_in_the_list_but_in_no_step_is_flagged():
+    from andaaz.render import card_html
+    from andaaz.translit import to_roman
+    raw = (Path(__file__).parent / "data" / "eggless_cake_anu_said.txt").read_text(encoding="utf-8")
+    r = kitchen.draft(kitchen.punctuate(to_roman(raw)), "english")
+    assert r.questions_for_cook[0].question == "When does the cooking oil (1/2 cup) go in?"
+    assert "⚠️ When does the cooking oil" in card_html(r)
+    assert not any(q.why == kitchen.UNUSED_WHY for q in kitchen.draft(GAJAR, "english").questions_for_cook)
+
+
+def test_english_step_says_what_her_words_say():
+    from andaaz.translit import to_roman
+    raw = (Path(__file__).parent / "data" / "eggless_cake_anu_said.txt").read_text(encoding="utf-8")
+    lines = [s.instruction for s in kitchen.draft(kitchen.punctuate(to_roman(raw)), "english").steps]
+    assert "If the batter is too thick, add and mix the milk, a little at a time." in lines   # "agar batter thik ho"
+    assert "Gently fold the batter, until it flows smoothly off the spoon." in lines        # "phloi batter hone tak"
+    assert "Pour the batter into the cake tin lined with butter paper." in lines

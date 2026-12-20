@@ -90,13 +90,15 @@ def _time(t: str | None, hindi: bool) -> str:
 
 def local_step(verbs: list[str], keys: list[str], language: str, heat: str = "none", time: str | None = None,
                again: bool = False, hot: bool = False, keep: bool = False, where: str = "", what: str = "",
-               extra: tuple[str, ...] = ()) -> str | None:
+               extra: tuple[str, ...] = (), qty: dict[str, str] | None = None) -> str | None:
     """One draft step in Hinglish or Hindi, from the actions and foods read from her sentence."""
     if not verbs:
         return None
     hindi = language == "hindi"
     i = 1 if hindi else 0
-    foods = [FOODS_HI.get(k, k) if hindi else k for k in dict.fromkeys(keys)]
+    qty = qty or {}
+    # "1 kg gajar dho lo": the amount right in the step, for someone cooking it the first time
+    foods = [(qty[k] + " " if k in qty else "") + (FOODS_HI.get(k, k) if hindi else k) for k in dict.fromkeys(keys)]
     if what:
         pass  # "dry ingredients ko batter mein": read from her sentence by the caller
     elif hindi:

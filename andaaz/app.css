@@ -129,9 +129,23 @@ button p { white-space: pre-line; line-height: 1.15; }
 .st-key-tile_sample button { background: #fff6ea !important; border-color:#f1c9a8 !important; }
 
 /* segmented choices */
-[data-testid="stButtonGroup"] > div, [data-testid="stButtonGroup"] [role="radiogroup"] { width:100%; }
-[data-testid="stButtonGroup"] button { min-height: 44px !important; border-radius: 14px !important; font-weight:700 !important; }
+/* segmented choices ("She speaks", "Recipe in"): the same track as the Record / Upload / Type tabs,
+   equal widths, the chosen one a white card */
+[data-testid="stButtonGroup"], [data-testid="stElementContainer"]:has(> [data-testid="stButtonGroup"]) { width:100% !important; max-width:100% !important; }
 [data-testid="stButtonGroup"] label p { font-weight:700; color:#5a3d30; font-size:.85rem; }
+[data-testid="stButtonGroup"] > div:has(> button[data-variant="segmented_control"]) {
+  display:flex !important; width:100% !important; max-width:100% !important; gap:2px; padding:4px; background:#f3e3d3;
+  border-radius:16px; flex-wrap:nowrap; box-sizing:border-box; }
+[data-testid="stButtonGroup"] button[data-variant="segmented_control"] {
+  flex:1 1 0 !important; min-width:0; height:42px; min-height:42px !important; margin:0 !important;
+  border:none !important; border-radius:12px !important; background:transparent !important;
+  color:#7a5a48 !important; box-shadow:none !important; font-weight:700 !important; }
+[data-testid="stButtonGroup"] button[data-variant="segmented_control"] p,
+[data-testid="stButtonGroup"] button[data-variant="segmented_control"] span { font-size:.9rem !important; font-weight:700 !important;
+  white-space:nowrap; color:inherit !important; }
+[data-testid="stButtonGroup"] button[data-variant="segmented_control"][aria-checked="true"] {
+  background:#fff !important; color:#b8432f !important; box-shadow:0 2px 8px rgba(122,31,31,.12) !important; }
+[data-testid="stButtonGroup"] button[data-variant="segmented_control"]:focus-visible { outline:2px solid #b8432f; }
 
 /* recipe action row: icon over label */
 .st-key-act_save button, .st-key-act_print button, .st-key-act_notes button,
