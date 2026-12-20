@@ -223,13 +223,17 @@ else:
     with t_card:
         slug = "".join(ch if ch.isalnum() else "-" for ch in r.title.lower()).strip("-") or "recipe"
         a1, a2, a3, a4 = st.columns(4)
-        if a1.button("📚\nSave" if not ss.saved_id else "✅\nSaved", key="act_save", use_container_width=True):
+        def _save(r=r):  # runs before the page redraws, so the button already says Saved: no pop-up needed
             try:
                 ss.saved_id = cookbook.save(r, ss.transcript, ss.model, recipe_id=ss.saved_id)
                 st.query_params["r"] = ss.opened_id = ss.saved_id
-                st.toast("Saved to the family cookbook 📚")
+                ss.save_error = ""
             except Exception as e:  # noqa: BLE001
-                st.error(f"Couldn't save: {e}")
+                ss.save_error = f"Couldn't save: {e}"
+        a1.button("📚\nSave" if not ss.saved_id else "✅\nSaved", key="act_save", use_container_width=True,
+                  on_click=_save)
+        if ss.get("save_error"):
+            st.error(ss.save_error)
         with a2.popover("📤\nShare", use_container_width=True):
             import streamlit.components.v1 as components
             from andaaz.share import share_buttons_html

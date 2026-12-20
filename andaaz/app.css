@@ -187,3 +187,6 @@ button p { white-space: pre-line; line-height: 1.15; }
 [data-testid="stButtonGroup"] button[data-variant="segmented_control"] div,
 [data-testid="stTabs"] [role="tab"] p, .st-key-bottomnav button p {
   line-height: 1.6 !important; overflow: visible !important; padding-top: 1px; }
+/* any pop-up note sits at the bottom of the app, above the tab bar, not in the far corner */
+[data-testid="stToastContainer"] { top:auto !important; right:auto !important; left:50% !important; bottom:88px !important;
+  transform:translateX(-50%); align-items:center; }

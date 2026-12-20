@@ -1230,3 +1230,11 @@ def test_no_tech_footer_under_the_recipe():
     from pathlib import Path
     app = (Path(__file__).resolve().parent.parent / "app.py").read_text(encoding="utf-8")
     assert "no AI model" not in app and 'class="made"' not in app
+
+
+def test_save_turns_into_saved_without_a_corner_popup():
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    app = (root / "app.py").read_text(encoding="utf-8")
+    assert "on_click=_save" in app and "Saved to the family cookbook" not in app
+    assert "stToastContainer" in (root / "andaaz" / "app.css").read_text(encoding="utf-8")
