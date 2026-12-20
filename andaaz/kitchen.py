@@ -1174,7 +1174,7 @@ def punctuate(text: str, min_words: int = 14) -> str:
 
 # Her verbs -> the English action, for drafts written in English (no AI). Order = how she says them.
 _VERBS_EN = [
-    (r"chhaa?n|chhann?i|\bsift", "sift"), (r"phen?t|\\bpha+t(?:en|o|ein)\\b|whisk|\\bbeat", "whisk"), (r"cut and fold|\bfold", "fold in"),
+    (r"chhaa?n|chhann?i|\bsift", "sift"), (r"phen?t|\bpha+t(?:en|o|ein)\b|whisk|\bbeat", "whisk"), (r"cut and fold|\bfold", "fold in"),
     (r"\bmila|milaa?e|milaa?o|milaa?y|\bmix", "mix"), (r"\bghol\b", "make a batter with"),
     (r"preheat(?!ed)", "preheat"), (r"\bbake\b|\bbek\b", "bake"), (r"ubaa?l|\bboil", "boil"),
     (r"bhoo?n|\bbhun|\broast", "roast"), (r"\btal\b|\btalo\b|\bfry", "fry"), (r"\bsek|\bsenk", "toast"),

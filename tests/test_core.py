@@ -829,6 +829,7 @@ def test_english_draft_steps_read_from_her_words():
     r = kitchen.draft(kitchen.punctuate(to_roman(raw)), "english")
     lines = [s.instruction for s in r.steps]
     assert lines[0] == "Sift the refined flour, baking powder and baking soda into a bowl."
+    assert lines[1].startswith("Whisk the powdered sugar") and "until fluffy" in lines[1]
     assert any("at 180°C for 25 min" in x and "preheated oven" in x for x in lines)
     assert any(x.startswith("If the toothpick comes out clean") and "5 min more" in x for x in lines)
     assert all(s.dadi_quote for s in r.steps if s.instruction != s.dadi_quote and s.instruction[:5] != "Phir ")
