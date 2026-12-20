@@ -7,7 +7,9 @@
 
 **Dadi doesn't measure. She just knows. Record her cooking, and get a recipe anyone can follow.**
 
-**🔗 Live demo: https://3.237.61.254.sslip.io** (runs on AWS: EC2 + Transcribe + Polly + DynamoDB + S3. Recipes are labelled kitchen-table drafts until Bedrock is enabled on the new account.)
+**🔗 Live demo: https://3.237.61.254.sslip.io** (runs on AWS: EC2 + Transcribe + Polly + DynamoDB + S3 + Bedrock,
+deployed with one CloudFormation template. Our new AWS account is still in verification with a small daily Bedrock
+quota: when it runs out, the app gives a clearly labelled **kitchen-table draft** in seconds instead of an error.)
 
 Every winter or any festival, someone's grandmother makes gajar ka halwa the way she always has: "thoda sa ghee",
 "ek mutthi kaju", "jab tak ghee kinare chhod de". None of it is written down. When a grandchild in a
@@ -170,9 +172,13 @@ docs/                   AWS setup guide, demo script
 
 ## Tests
 
-50 tests run on every push ([GitHub Actions](.github/workflows/tests.yml)). Many come from real failures:
-the exact recipe a 1.7B model wrote for gajar ka halwa, a real Whisper transcript with commas inside amounts,
-four dishes, an English-speaking cook, Devanagari speech, and the cookbook against a simulated DynamoDB (moto).
+64 tests run on every push in about 3 seconds ([GitHub Actions](.github/workflows/tests.yml)). Many come from
+real failures:
+- the exact recipe a 1.7B model wrote for gajar ka halwa, and a real Whisper transcript with commas inside amounts;
+- **a real family voice note** (an eggless cake, from a teammate's mother) as Amazon Transcribe heard it: an English
+  ingredient list, the method in Hindi letters, and English kitchen words written in Hindi ("बेकिंग पाउडर", "ओवन");
+- four dishes, an English-speaking cook, Devanagari speech, Bedrock's daily limit (the draft must come in seconds,
+  not after minutes of retries), and the cookbook against a simulated DynamoDB (moto).
 
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt
@@ -186,6 +192,10 @@ pytest -q
 - **Small local models** (qwen3:1.7b on a 4 GB GPU) write plainer sentences and can't write Devanagari well;
   use English or Hinglish output there, or Bedrock.
 - **Speech to text** still mishears some Hinglish words, so the transcript is always shown for checking first.
+  Amazon Transcribe writes Hindi in Devanagari and English kitchen words in Hindi letters; we convert both to the
+  Roman Hinglish a family types on WhatsApp ("चाय पत्ती" → "chai patti", "ओवन" → "oven", "11/2" → "1 1/2").
+- **Without the AI** (Bedrock's daily limit on a new account), the kitchen-table draft keeps her sentences as
+  steps; in English mode each step gets a short English line built from her own words, with her words quoted below.
 - **One cook per recording** works best. A grandchild asking "kitna?" is handled; a busy family kitchen isn't yet.
 - No user accounts yet: a cookbook link is private only because it is unguessable. Anyone with the link can open it.
 
