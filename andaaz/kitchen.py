@@ -45,7 +45,7 @@ FOODS: dict[str, str] = {
     "sugar": "sugar", "powdered sugar": "powdered sugar", "powder sugar": "powdered sugar", "icing sugar": "icing sugar", "brown sugar": "brown sugar",
     "milk": "milk", "milk powder": "milk powder", "condensed milk": "condensed milk", "salt": "salt",
     "cooking oil": "cooking oil", "oil": "oil", "butter": "butter", "flour": "flour", "all purpose flour": "refined flour",
-    "vanilla essence": "vanilla essence", "vanilla extract": "vanilla extract", "cocoa powder": "cocoa powder",
+    "vanilla essence": "vanilla essence", "vanilla": "vanilla essence", "vanilla extract": "vanilla extract", "cocoa powder": "cocoa powder",
     "curd": "curd", "yogurt": "yogurt", "cream": "cream", "egg": "egg", "eggs": "eggs", "honey": "honey",
     "corn flour": "corn flour", "cornflour": "corn flour", "chocolate": "chocolate", "rice": "rice", "water": "water", "gulab jal": "rose water", "rooh afza": "rose syrup", "custard": "custard powder", "adarak": "ginger", "ilaychi": "green cardamom",
     "elaychi": "green cardamom", "dhaniya": "coriander", "lahsun": "garlic", "pyaz": "onion", "suji": "semolina", "moongphali": "peanuts", "nariyal": "coconut",
@@ -1078,6 +1078,9 @@ def decode(transcript: str) -> list[Span]:
 DRAFT_MODEL = "kitchen table only (AI model not available)"
 
 
+_DONE = re.compile(r"\b(?:taiyaa?r|tayyar|ready)\s+(?:ho\s+)?(?:jaa?ye?ga|jaa?yegi|gaya|gayi|hai)\b", re.I)
+
+
 def draft(transcript: str, output_language: str = "english") -> Recipe:
     """A recipe built only from her words and the kitchen table: no language model at all.
 
@@ -1087,8 +1090,21 @@ def draft(transcript: str, output_language: str = "english") -> Recipe:
     from .schema import Step
     text, _ = focus(transcript, 400)
     sentences = [x.strip() for x in re.split(r"(?<=[.!?।])\s+|\n+", text) if x.strip()]
+    # A garbled scrap ("Uske sath Big m.") belongs to the sentence after it: join, don't drop
+    joined: list[str] = []
+    for x in sentences:
+        if joined and len(joined[-1].split()) <= 4 and not (food_keys(joined[-1]) or _COOKING_SIGNAL.search(joined[-1])):
+            joined[-1] = joined[-1].rstrip(".!?। ") + " " + x
+        else:
+            joined.append(x)
+    sentences = joined
     steps = []
     for x in sentences:
+        if _DONE.search(x) and steps and x is sentences[-1]:  # "aapka cake taiyar ho jayega": the last step
+            steps.append(Step(number=len(steps) + 1,
+                              instruction=("It's ready." if output_language == "english" else x[:1].upper() + x[1:]),
+                              dadi_quote=x[:1].upper() + x[1:] if output_language == "english" else None))
+            continue
         if not (food_keys(x) or _COOKING_SIGNAL.search(x) or _amount_spans(x)):
             continue
         if re.match(r"\W*(?:ingredients?|you will need|you need|saamagri|samagri|saamagriyan|cheezein)\b", x, re.I) \
@@ -1148,14 +1164,25 @@ _ENDS = re.compile(
 _THEN = re.compile(r"(?<=\w)(?=\s+(?:phir|fir|uske\s+baa?d|iske\s+baa?d)\b(?!\s+se\b))", re.I)
 
 
+_FRACTIONS = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8"}
+
+
+def fractions(text: str) -> str:
+    """Typed recipes use "1½ cup" and "½ tsp": written out as "1 1/2" and "1/2" so every amount is read right."""
+    return re.sub(r"(\d)?\s*([½¼¾⅓⅔⅛])",
+                  lambda m: (m.group(1) + " " if m.group(1) else " ") + _FRACTIONS[m.group(2)], text).replace("  ", " ")
+
+
 def punctuate(text: str, min_words: int = 14) -> str:
     """Voice transcripts often come without full stops: one 60-word line for five steps.
 
     Long unpunctuated sentences get a full stop after each cooking instruction, so every action
     becomes its own step and amounts stay with the food in the same instruction. Her words are kept.
     """
-    # Transcribe writes "1 1/2" as "11/2" (and sometimes "11/2/2"): a recipe never means eleven halves
-    text = re.sub(r"(?<![\d/])([1-9])([13]/[234])(?:/\d)?(?![\d/])", r"\1 \2", text)
+    text = fractions(text)
+    # Transcribe writes "½" as "11/2/2" and "1½" as "11/2": a recipe never means eleven halves
+    text = re.sub(r"(?<![\d/])1([13]/[24])/[24](?![\d/])", r"\1", text)
+    text = re.sub(r"(?<![\d/])([1-9])([13]/[234])(?![\d/])", r"\1 \2", text)
     out = []
     for line in text.split("\n"):
         parts = re.split(r"(?<=[.!?।])\s+", line)
@@ -1195,6 +1222,8 @@ def _english_fallback(sentence: str, short: str | None = None) -> str:
     what = (", ".join(foods[:-1]) + " and " + foods[-1]) if len(foods) > 1 else (foods[0] if foods else "")
     if short:  # "Mix." -> "Mix, as she says below."
         return short.rstrip(".") + (f" the {what}" if what and what not in short else "") + ", as she says below."
+    if what and re.search(r"\b(?:uske|iske|is ke|us ke)\s+sath\b|\bbhi\b", sentence, re.I):
+        return f"Add the {what} too, as she says below."  # "uske sath vanilla bhi": with it, the vanilla too
     if what:
         return f"Work with the {what}, as she says below."
     return "Carry on as she says below."
@@ -1217,7 +1246,13 @@ def _english_step(sentence: str) -> str | None:
         return None
     if "toothpick" in low and "check" not in verbs:  # "agar toothpick bina chipke nikle ... gila ho to 5 min aur"
         t = spoken_time(sentence)
-        return ("If the toothpick comes out clean, it's done" + (f"; if it's wet, bake {t} more" if t else "") + ".")
+        clean_ = re.search(r"bina chipke|saaf|clean|nikle|nikal", low)
+        wet = re.search(r"\bg(?:ee|i|e)la\b|\bwet\b|chipk(?:a|e)\s+(?:ho|hua)", low.replace("bina chipke", ""))
+        parts = (["If the toothpick comes out clean, it's done"] if clean_ else []) + \
+                ([f"if it's wet, bake {t} more" if t else "if it's wet, bake a little more"] if wet else [])
+        if parts:
+            line = "; ".join(parts)
+            return line[:1].upper() + line[1:] + "."
     keys = [k for k in food_keys(sentence) if k not in negated(sentence)]
     if "full cream" in low:  # "full cream doodh": a kind of milk, not cream
         keys = [k for k in keys if FOODS[k].split(" (")[0] not in ("cream", "fresh cream")]
@@ -1236,7 +1271,7 @@ def _english_step(sentence: str) -> str | None:
         line += " into a bowl"
     if re.search(r"cake tin|\btin\b", low) and "add" in verbs:
         line += " into the cake tin" + (" lined with butter paper" if "butter paper" in low else "")
-    if re.search(r"preheated oven", low):
+    if re.search(r"pre ?heated oven|pri ?h[ie]e?ted o", low):
         line += " in a preheated oven"
     if re.search(r"thoda[ -]thoda|little by little|a little at a time", low):
         line += ", a little at a time"

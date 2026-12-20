@@ -133,9 +133,11 @@ if view == 1:
                              placeholder="Pehle gajar dho ke kaddukas kar le...")
         if st.button("Use this text ›", type="primary", disabled=not typed.strip(), use_container_width=True):
             reset()
+            from andaaz import kitchen
             from andaaz.translit import has_devanagari, to_roman
             text = typed.strip()
-            ss.transcript, ss.lang = (to_roman(text), "typed") if has_devanagari(text) else (text, "typed")
+            text = to_roman(text) if has_devanagari(text) else text
+            ss.transcript, ss.lang = kitchen.punctuate(text), "typed"  # "1½ cup" -> "1 1/2 cup", long lines split
             ss.view = 2
             st.rerun()
 

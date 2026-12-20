@@ -849,7 +849,8 @@ def test_english_draft_steps_read_from_her_words():
     assert any(x.startswith("If the toothpick comes out clean") and "5 min more" in x for x in lines)
     assert all(s.dadi_quote for s in r.steps if s.instruction != s.dadi_quote and s.instruction[:5] != "Phir ")
     assert {i.name for i in r.ingredients} >= {"Baking powder"} and "Butter" not in {i.name for i in r.ingredients}
-    assert next(i.quantity for i in r.ingredients if i.name == "Baking powder") == "1 1/2 tsp"
+    # she said "½ teaspoon"; Transcribe wrote "11/2/2"
+    assert next(i.quantity for i in r.ingredients if i.name == "Baking powder") == "1/2 tsp"
     chai = kitchen.draft(kitchen.punctuate(to_roman("जब रंग गहरा हो जाए तब चीनी डालो।")), "english")
     assert chai.steps[0].instruction.startswith("When the colour turns")
     hinglish = kitchen.draft(kitchen.punctuate(to_roman(raw)), "hinglish")
@@ -892,3 +893,30 @@ def test_share_buttons_are_safe_and_one_tap():
     assert "</script><b>" not in html_ and "Copy family link" in html_
     assert whatsapp_url("a b&c").startswith("https://wa.me/?text=a%20b%26c")
     assert "Copy recipe" in share_buttons_html("Halwa", None)
+
+
+def test_typed_fractions_are_read_right():
+    """"1½ cup" and "½ tsp" (typed or pasted) were read as 1 cup and 1 tsp."""
+    assert kitchen.punctuate("1½ cup maida, ½ cup oil, ¼ tsp soda") == "1 1/2 cup maida, 1/2 cup oil, 1/4 tsp soda"
+    assert kitchen.punctuate("11/2/2 teaspoon baking powder and 11/2 cup maida") == \
+        "1/2 teaspoon baking powder and 1 1/2 cup maida"
+
+
+def _cake(name):
+    from andaaz.translit import to_roman
+    raw = (Path(__file__).parent / "data" / name).read_text(encoding="utf-8")
+    return kitchen.draft(kitchen.punctuate(to_roman(raw)), "english")
+
+
+@pytest.mark.parametrize("name", ["eggless_cake_anu_said.txt", "eggless_cake_transcribe.txt"])
+def test_no_sentence_of_hers_is_dropped(name):
+    """What she said (Anu's own words for the recording) vs what the app made of it: every step is there."""
+    r = _cake(name)
+    q = {i.name: i.quantity for i in r.ingredients}
+    assert q["Refined flour"] == "1 1/2 cup" and q["Cooking oil"] == "1/2 cup" and q["Baking powder"] == "1/2 tsp"
+    lines = [s.instruction for s in r.steps]
+    assert any("vanilla" in x.lower() for x in lines)                  # "uske sath vanilla essence bhi mila den"
+    assert sum("toothpick comes out clean" in x for x in lines) == 1    # said once, shown once
+    assert any("wet, bake 5 min more" in x for x in lines)
+    assert any("preheated oven" in x and "180°C" in x for x in lines)
+    assert lines[-1] == "It's ready."                                   # "aapka cake taiyar ho jayega"
