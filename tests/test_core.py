@@ -1207,3 +1207,10 @@ def test_cookbook_never_shows_the_same_recipe_twice(tmp_path, monkeypatch):
     (tmp_path / "oldcopy1.json").write_text(_json.dumps({"id": "oldcopy1", "title": r.title.upper(), "created": 1}),
                                             encoding="utf-8")
     assert [e.id for e in cookbook.recent()] == [a]
+
+
+def test_listening_is_one_quiet_spinner():
+    from pathlib import Path
+    app = (Path(__file__).resolve().parent.parent / "app.py").read_text(encoding="utf-8")
+    assert 'st.spinner("Listening to the voice note...")' in app
+    assert "st.status(" not in app and "on_status=status.write" not in app

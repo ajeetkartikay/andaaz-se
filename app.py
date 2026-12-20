@@ -153,15 +153,16 @@ if view == 1:
                 "english": "Only English."}[lang] + " This only helps us hear it right.")
     if st.button("🎧 Listen", type="primary", disabled=audio is None and not settings.mock,
                  use_container_width=True, key="listen"):
-        with st.status("Listening...", expanded=True) as status:
+        progress = st.empty()  # one quiet line: only "1:20 of 3:05" on a long note, no cloud jargon
+        with st.spinner("Listening to the voice note..."):
             try:
-                res = transcribe_fn(audio or b"", name or "sample.wav", lang, on_status=status.write)
+                res = transcribe_fn(audio or b"", name or "sample.wav", lang,
+                                    on_status=lambda m: progress.caption(m) if " of " in m else None)
                 reset()
                 ss.transcript, ss.lang, ss.view = res["text"], res["language"], 2
-                status.update(label="Got it!", state="complete")
                 st.rerun()
             except Exception as e:  # show beginners a readable error
-                status.update(label="Couldn't transcribe", state="error")
+                progress.empty()
                 st.error(str(e))
 
 # ================= Screen 2: read back and fix =================
