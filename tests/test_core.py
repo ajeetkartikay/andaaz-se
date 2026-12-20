@@ -1140,3 +1140,15 @@ def test_nobody_is_assumed_to_be_dadi():
 def test_app_py_compiles():
     import ast
     ast.parse((Path(__file__).parent.parent / "app.py").read_text(encoding="utf-8"))
+
+
+def test_questions_name_the_food_plainly_in_the_recipe_language():
+    from andaaz.translit import to_roman
+    raw = (Path(__file__).parent / "data" / "eggless_cake_anu_said.txt").read_text(encoding="utf-8")
+    q = {lang: [x.question for x in kitchen.draft(kitchen.punctuate(to_roman(raw)), lang).questions_for_cook]
+         for lang in ("english", "hinglish", "hindi")}
+    assert "Namak (1/8 tsp) kab daalna hai?" in q["hinglish"]                     # not "namak (salt) (1/8 tsp)"
+    assert 'How much is "1 cup" of powdered sugar? In spoons or katoris?' in q["english"]
+    assert "तेल (1/2 कप) कब डालना है?" in q["hindi"]
+    assert any(x.startswith('पिसी चीनी "1 cup"') for x in q["hindi"])            # the whole name, not "पिसी"
+    assert not any("matlab" in x for x in q["hindi"] + q["english"])

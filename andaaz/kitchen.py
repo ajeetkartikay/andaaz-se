@@ -708,23 +708,37 @@ def _mention_forgotten(steps: list) -> None:
                 named.add(k)
 
 
-def _questions(r: Recipe) -> list:
+def _base_name(ing: Ingredient) -> str:
+    """'Namak (salt)' -> 'Namak', 'पिसी चीनी' stays whole: the name a person would say."""
+    return re.sub(r"\s*\([^)]*\)", "", ing.name).strip() or ing.name
+
+
+def _questions(r: Recipe, output_language: str = "hinglish") -> list:
     """Ask her about the amounts we could only estimate, least certain first."""
     from .schema import Question
+    from .translit import has_devanagari
     rank = {"low": 0, "medium": 1, "high": 2}
     est = []
     for i in r.ingredients:
         if not (i.is_estimate and i.original_phrase):
             continue
-        word = (i.local_name or i.name.split(" (")[0]).split()[0].lower()
+        word = _base_name(i)
         phrase = i.original_phrase.split(" … ")[0]
-        conf = measures.estimate(phrase, word).confidence
+        conf = measures.estimate(phrase, (i.local_name or word).lower()).confidence
         if conf != "high":
             est.append((rank.get(conf, 1), word, phrase, i))
     out = []
     for _, word, phrase, i in sorted(est, key=lambda e: e[0])[:3]:
-        out.append(Question(question=f'{word[:1].upper() + word[1:]} "{phrase}" matlab kitna? Chammach ya katori mein batao.',
-                            why=f"Abhi {i.quantity} hai, kitchen table ka andaaz. Aapka asli andaaz chahiye."))
+        if output_language == "english":
+            q = f'How much is "{phrase}" of {word[:1].lower() + word[1:]}? In spoons or katoris?'
+            why = f"Right now it says {i.quantity}, a kitchen-table guess. The cook's own measure is better."
+        elif output_language == "hindi" or has_devanagari(word):
+            q = f'{word} "{phrase}" यानी कितना? चम्मच या कटोरी में बताइए।'
+            why = f"अभी {i.quantity} लिखा है, अंदाज़े से। असली माप चाहिए।"
+        else:
+            q = f'{word[:1].upper() + word[1:]} "{phrase}" matlab kitna? Chammach ya katori mein batao.'
+            why = f"Abhi {i.quantity} hai, kitchen table ka andaaz. Aapka asli andaaz chahiye."
+        out.append(Question(question=q, why=why))
     return out
 
 
@@ -1031,7 +1045,7 @@ def clean(recipe: Recipe, transcript: str, output_language: str = "english", ref
     if r.servings.strip().lower() in _EXAMPLE_VALUES:
         r.servings = "about 4 (estimate)"
     if not r.questions_for_cook or all(_GENERIC_Q.search(q.question) for q in r.questions_for_cook):
-        r.questions_for_cook = _questions(r)
+        r.questions_for_cook = _questions(r, output_language)
     else:
         r.questions_for_cook = [q for q in r.questions_for_cook if not _GENERIC_Q.search(q.question)]
     for q in r.questions_for_cook:  # the amounts in a question are the model's guesses: ask plainly
@@ -1177,14 +1191,14 @@ def draft(transcript: str, output_language: str = "english") -> Recipe:
             r.title = "घर की रेसिपी"
     elif output_language == "hinglish" and not dish:
         r.title = f"{main.title()} ki recipe" if main else "Ghar ki recipe"
-    r.questions_for_cook = _unused(r, units) + _questions(r)
+    r.questions_for_cook = _unused(r, units, output_language) + _questions(r, output_language)
     return r
 
 
 UNUSED_WHY = "It's in the list, but no step says when it goes in."
 
 
-def _unused(r: Recipe, units: list[list[str]]) -> list:
+def _unused(r: Recipe, units: list[list[str]], output_language: str = "english") -> list:
     """'½ cup cooking oil' in her list but in no step: a first-time cook would be stuck. Ask her, first."""
     from .schema import Question
     from .translit import has_devanagari
@@ -1195,8 +1209,11 @@ def _unused(r: Recipe, units: list[list[str]]) -> list:
         names = {FOODS[k].split(" (")[0] for k in keys}
         if names and not names & used and "water" not in names:
             q = re.sub(r"\s*\(~[^)]*\)", "", ing.quantity)
-            text = (f"{ing.name} ({q}) कब डालना है?" if has_devanagari(ing.name) else
-                    f"When does the {ing.name[:1].lower() + ing.name[1:]} ({q}) go in?")
+            name = _base_name(ing)
+            q = _hindi_units(q) if has_devanagari(name) else q
+            text = (f"{name} ({q}) कब डालना है?" if has_devanagari(name) else
+                    f"{name} ({q}) kab daalna hai?" if output_language == "hinglish" else
+                    f"When does the {name[:1].lower() + name[1:]} ({q}) go in?")
             out.append(Question(question=text, why=UNUSED_WHY))
     return out
 
