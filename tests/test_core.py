@@ -744,7 +744,7 @@ def test_transcribe_devanagari_note_becomes_steps():
     assert am["chai patti"][0].quantity.startswith("2 tsp") and len(am["doodh"]) == 1
     r = kitchen.draft(text)
     assert r.title == "Chai" and len(r.steps) == 5 and r.steps[-1].time_hint == "5 min"
-    assert r.steps[3].instruction.startswith("Jab rang")
+    assert (r.steps[3].dadi_quote or r.steps[3].instruction).startswith("Jab rang")
 
 
 def test_punctuate_only_long_cooking_lines():
@@ -771,7 +771,7 @@ def test_english_heavy_transcribe_note_eggless_cake():
     assert q["Refined flour"] == "1 1/2 cup" and q["Baking soda"] == "1/4 tsp" and q["Milk"] == "1/2 cup"
     assert q["Milk powder"].startswith("1 cup") and q["Vanilla essence"] == "8 to 10 drops" and "Sugar" not in q
     assert not any(s.instruction.lower().startswith("ingredients") for s in r.steps)
-    assert any("25 minute" in s.instruction and s.time_hint == "25 min" for s in r.steps)
+    assert any("25 minute" in (s.dadi_quote or s.instruction) and s.time_hint == "25 min" for s in r.steps)
     assert len(r.steps) >= 7
 
 
@@ -779,3 +779,62 @@ def test_food_said_alone_and_inside_a_longer_name():
     assert kitchen.keys_in("1 cup milk powder aur 1/2 cup milk", kitchen.FOODS) == ["milk powder", "doodh"]
     assert kitchen.dish_in("cake tin mein dal kar bake karo, cake taiyar") == "cake"
     assert kitchen.dish_in("aaj arhar dal banayenge, dal ko dho lo") == "dal"
+
+
+def test_throttled_bedrock_falls_back_fast(monkeypatch):
+    """New accounts hit Bedrock's daily token limit: the draft must come in seconds, not after minutes of retries."""
+    import time as _t
+    from strands.models import BedrockModel
+    from strands.types.exceptions import ModelThrottledException
+    from andaaz import agent
+    calls = []
+
+    class Throttled(BedrockModel):
+        async def stream(self, *a, **k):
+            calls.append(1)
+            raise ModelThrottledException("Too many tokens per day, please wait before trying again.")
+            yield
+
+    monkeypatch.setattr(agent, "BedrockModel", Throttled)
+    monkeypatch.setattr(agent.settings, "mode", "aws")
+    monkeypatch.setattr(agent, "_LIMITED", {})
+    t = (Path(__file__).parent / "data" / "eggless_cake_transcribe.txt").read_text(encoding="utf-8")
+    start = _t.time()
+    recipe, model = agent._run("Recipe:\n" + t, t)
+    assert model == kitchen.DRAFT_MODEL and recipe.title == "Eggless Cake"
+    assert len(calls) == len(agent.settings.model_ids)  # one try per model, no retry loop
+    assert _t.time() - start < 20
+    agent._run("Recipe:\n" + t, t)
+    assert len(calls) == len(agent.settings.model_ids)  # limited models are skipped for a while
+
+
+def test_draft_is_fast():
+    import time as _t
+    t = (Path(__file__).parent / "data" / "gulab_jamun_whisper.txt").read_text(encoding="utf-8")
+    start = _t.time()
+    kitchen.draft(t)
+    assert _t.time() - start < 1.5
+
+
+def test_container_is_not_an_amount_and_powders_weigh():
+    am = kitchen.ingredient_amounts("Ek katori suji daalo. Phir maida ek bowl men chhan len aur doodh katori mein nikaal lo.")
+    assert [a.quantity for a in am["suji"]] == ["3/4 cup (~90 g)"]
+    assert "maida" not in am and "doodh" not in am
+    assert "g)" in kitchen.ingredient_amounts("ek chammach milk powder daalo")["milk powder"][0].quantity
+
+
+def test_english_draft_steps_read_from_her_words():
+    from andaaz.translit import to_roman
+    raw = (Path(__file__).parent / "data" / "eggless_cake_transcribe.txt").read_text(encoding="utf-8")
+    r = kitchen.draft(kitchen.punctuate(to_roman(raw)), "english")
+    lines = [s.instruction for s in r.steps]
+    assert lines[0] == "Sift the refined flour, baking powder and baking soda into a bowl."
+    assert any("at 180°C for 25 min" in x and "preheated oven" in x for x in lines)
+    assert any(x.startswith("If the toothpick comes out clean") and "5 min more" in x for x in lines)
+    assert all(s.dadi_quote for s in r.steps if s.instruction != s.dadi_quote and s.instruction[:5] != "Phir ")
+    assert {i.name for i in r.ingredients} >= {"Baking powder"} and "Butter" not in {i.name for i in r.ingredients}
+    assert next(i.quantity for i in r.ingredients if i.name == "Baking powder") == "1 1/2 tsp"
+    chai = kitchen.draft(kitchen.punctuate(to_roman("जब रंग गहरा हो जाए तब चीनी डालो।")), "english")
+    assert chai.steps[0].instruction.startswith("When the colour turns")
+    hinglish = kitchen.draft(kitchen.punctuate(to_roman(raw)), "hinglish")
+    assert hinglish.steps[0].instruction.startswith("Pehle maida")  # Hinglish keeps her words

@@ -10,6 +10,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
+
+from botocore.config import Config as BotoConfig
 
 from strands import Agent, tool
 from strands.models import BedrockModel
@@ -96,6 +99,25 @@ def _is_access_problem(err: Exception) -> bool:
     ))
 
 
+# A throttled Bedrock call must fail in about a second, not after the SDK's default 6 tries with
+# 4-64 s pauses (~2 min per model): the family (or a judge) gets the kitchen-table draft at once instead.
+_FAST_FAIL = BotoConfig(retries={"max_attempts": 1, "mode": "standard"}, connect_timeout=5, read_timeout=90)
+LIMIT_PAUSE = int(os.getenv("ANDAAZ_LIMIT_PAUSE", "900"))  # seconds to skip a model after "too many tokens"
+_LIMITED: dict[str, float] = {}
+
+
+def _agent(model) -> Agent:
+    kwargs = dict(model=model, system_prompt=SYSTEM_PROMPT, tools=[estimate_quantity], callback_handler=None)
+    try:
+        from strands.agent.agent import ModelRetryStrategy  # no SDK-level retry loop on throttling
+        return Agent(**kwargs, retry_strategy=ModelRetryStrategy(max_attempts=1))
+    except (ImportError, TypeError):
+        try:
+            return Agent(**kwargs, retry_strategy=None)
+        except TypeError:  # older SDK without retry strategies
+            return Agent(**kwargs)
+
+
 def _is_limit(err: Exception) -> bool:
     """New AWS accounts start with a small daily Bedrock token quota: 'Too many tokens per day'."""
     text = f"{type(err).__name__} {err}".lower()
@@ -164,10 +186,14 @@ def _run(prompt: str, transcript: str = "", output_language: str = "english",
         return _run_local(prompt, transcript, output_language, refine)
     last_err: Exception | None = None
     for model_id in settings.model_ids:
+        if time.time() < _LIMITED.get(model_id, 0):
+            log.warning("Model %s hit its limit recently; skipping it for now.", model_id)
+            last_err = last_err or RuntimeError(f"{model_id} is over its daily limit")
+            continue
         try:
-            model = BedrockModel(model_id=model_id, region_name=settings.region, temperature=0.2)
-            agent = Agent(model=model, system_prompt=SYSTEM_PROMPT, tools=[estimate_quantity],
-                          callback_handler=None)
+            model = BedrockModel(model_id=model_id, region_name=settings.region, temperature=0.2,
+                                 boto_client_config=_FAST_FAIL)
+            agent = _agent(model)
             result = agent(prompt + _hints(prompt), structured_output_model=Recipe)
             recipe = result.structured_output
             # Same promise in both modes: the numbers come from the kitchen table, not the model.
@@ -175,6 +201,8 @@ def _run(prompt: str, transcript: str = "", output_language: str = "english",
                 recipe = kitchen.clean(recipe, transcript, output_language, refine=refine, strict=False)
             return recipe, model_id
         except Exception as err:  # noqa: BLE001 - we want to fall back on model access errors
+            if _is_limit(err):  # don't ask this model again for a while: every judge would wait for it
+                _LIMITED[model_id] = time.time() + LIMIT_PAUSE
             if _is_access_problem(err) or _is_limit(err):
                 log.warning("Model %s not available (%s); trying next.", model_id, err)
                 last_err = err

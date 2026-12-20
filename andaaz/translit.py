@@ -81,7 +81,7 @@ COMMON = {
     "pyaj": "pyaaz", "pyaz": "pyaaz", "dhaniya": "dhaniya", "suji": "suji", "sooji": "suji",
     "dalo": "daalo", "dal do": "daal do", "ubalo": "ubaalo", "usmen": "usme", "jae": "jaye", "jaega": "jayega",
     "anch": "aanch", "dhimi": "dheemi", "tej": "tez", "chammch": "chammach", "chutaki": "chutki",
-    "katori": "katori", "kadahi": "kadhai", "kadhai": "kadhai", "garm": "garam",
+    "end": "and", "aind": "and", "katori": "katori", "kadahi": "kadhai", "kadhai": "kadhai", "garm": "garam",
 }
 
 
@@ -99,7 +99,9 @@ LOANWORDS = {
     "kukar": "cooker", "prashar kukar": "pressure cooker", "presar kukar": "pressure cooker",
     "kream": "cream", "krim": "cream", "kastard": "custard", "chokalet": "chocolate", "chaklet": "chocolate",
     "koko": "cocoa", "chiz": "cheese", "batar milk": "buttermilk", "sos": "sauce", "ketchap": "ketchup", "bred": "bread", "mayonez": "mayonnaise", "yist": "yeast",
-    "temparechar": "temperature", "digri": "degree", "digris": "degrees", "midiyam": "medium",
+    "kat and fold": "cut and fold", "kat end fold": "cut and fold", "batter pepar": "butter paper",
+    "baitar pepar": "butter paper", "batar pepar": "butter paper", "pepar": "paper", "bek": "bake", "bek karen": "bake karen",
+    "taip": "tap", "prihit": "preheat", "bol men": "bowl men", "bol mein": "bowl mein", "temparechar": "temperature", "digri": "degree", "digris": "degrees", "midiyam": "medium",
 }
 _LOAN = re.compile(r"\b(?:" + "|".join(sorted((re.escape(k) for k in LOANWORDS), key=len, reverse=True))
                    + r")\b", re.I)
