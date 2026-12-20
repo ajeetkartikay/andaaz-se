@@ -10,9 +10,15 @@
 **Boli se, Recipe tak.** Ghar ki rasoi ka andaaz, ab sabke liye: record anyone in the family cooking, and get a
 recipe anyone can follow.
 
-**🔗 Live demo: https://3.237.61.254.sslip.io** (runs on AWS: EC2 + Transcribe + Polly + DynamoDB + S3 + Bedrock,
-deployed with one CloudFormation template. Open it on a phone: it's built like an app. Our new AWS account is still in verification with a small daily Bedrock
-quota: when it runs out, the app gives a clearly labelled **kitchen-table draft** in seconds instead of an error.)
+**🔗 Live demo: https://3.237.61.254.sslip.io** (open it on a phone: it's built like an app). It runs on
+Amazon EC2 with HTTPS from Caddy, plus Transcribe, Polly, DynamoDB and S3, deployed with one CloudFormation template.
+
+> **Honest status.** Amazon CloudFront and Amazon Bedrock are waiting on AWS's new-account verification
+> (AWS Support case #179774245400862, which confirmed our setup is fine). Until that clears, the live site
+> serves HTTPS straight from EC2, and when Bedrock refuses, the app makes a clearly labelled
+> **kitchen-table draft** in seconds instead of an error. Bedrock switches on with **no code change** once the
+> account is verified. Every AI feature also runs today in local mode (Strands Agents with Ollama), and the
+> organisers score local and deployed builds with the same care.
 
 ### Idea and impact: winter is when the family's recipes come out
 
