@@ -1,0 +1,116 @@
+/* App shell: makes the Streamlit page look and feel like a phone app, not a dashboard.
+   Only used by app.py. The printable card uses card.css alone. */
+
+/* --- hide Streamlit chrome --- */
+header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"],
+#MainMenu, footer, [data-testid="stStatusWidget"] a, .stDeployButton { display:none !important; }
+
+/* --- the phone-sized screen --- */
+.stApp { background: radial-gradient(1200px 600px at 50% -200px,#ffe3c4 0%,#f7e6d6 45%,#efdccb 100%) fixed; }
+[data-testid="stMainBlockContainer"], .block-container {
+  max-width: 440px !important; padding: 0 1.1rem 6rem !important; margin: 0 auto;
+}
+@media (min-width: 640px) {
+  [data-testid="stMainBlockContainer"], .block-container {
+    margin: 1.5rem auto 2rem; background:#fffaf4; border-radius: 32px; min-height: calc(100vh - 3rem);
+    box-shadow: 0 30px 80px rgba(90,30,20,.18), 0 0 0 10px #2b1d17, 0 0 0 11px #5a4036;
+  }
+}
+[data-testid="stVerticalBlock"] { gap: .7rem; }
+
+/* --- top app bar --- */
+.appbar { position: sticky; top: 0; z-index: 50; margin: 0 -1.1rem .4rem; padding: 1rem 1.1rem .7rem;
+  background: rgba(255,250,244,.92); backdrop-filter: blur(10px); border-bottom: 1px solid #f1e2d3;
+  display:flex; align-items:center; gap:.6rem; }
+@media (min-width: 640px) { .appbar { border-radius: 32px 32px 0 0; } }
+.appbar .logo { width:38px; height:38px; border-radius:12px; background:linear-gradient(135deg,#e2683c,#b8432f);
+  display:grid; place-items:center; font-size:1.25rem; box-shadow:0 4px 10px rgba(184,67,47,.35); }
+.appbar .t { font-weight:800; font-size:1.15rem; color:#3b2a22; line-height:1.1; }
+.appbar .s { font-size:.75rem; color:#9a7b69; }
+.appbar .chip { margin-left:auto; font-size:.68rem; padding:.2rem .55rem; border-radius:999px;
+  background:#eaf5ea; color:#2f6a37; font-weight:600; white-space:nowrap; }
+
+/* progress dots */
+.dots { display:flex; gap:6px; justify-content:center; margin:.1rem 0 .2rem; }
+.dots i { width:8px; height:8px; border-radius:99px; background:#e8d3c1; transition:all .25s; }
+.dots i.on { width:26px; background:#b8432f; }
+.dots i.done { background:#d98c6f; }
+
+/* screen titles */
+.screen-h { font-size:1.55rem; font-weight:800; color:#3b2a22; line-height:1.2; margin:.4rem 0 .1rem; }
+.screen-p { color:#8a6d5d; font-size:.95rem; margin:0 0 .4rem; }
+
+/* welcome card */
+.welcome { background:linear-gradient(140deg,#b8432f 0%,#d9673f 60%,#e9925a 100%); color:#fff;
+  border-radius:24px; padding:1.3rem 1.25rem 1.2rem; position:relative; overflow:hidden;
+  box-shadow:0 12px 28px rgba(184,67,47,.3); }
+.welcome h2 { color:#fff !important; font-size:1.45rem; margin:0 0 .3rem; padding:0; line-height:1.2; }
+.welcome p { margin:0; opacity:.92; font-size:.92rem; }
+.welcome .big-emoji { position:absolute; right:-8px; bottom:-14px; font-size:5.2rem; opacity:.25; transform:rotate(-12deg); }
+
+/* dish chips (horizontal scroll, like an app) */
+.dishes { display:flex; gap:.45rem; overflow-x:auto; padding:.15rem 0 .35rem; scrollbar-width:none; }
+.dishes::-webkit-scrollbar { display:none; }
+.dishes span { flex:0 0 auto; background:#fff; border:1px solid #eedccb; border-radius:999px;
+  padding:.35rem .75rem; font-size:.82rem; color:#6b4a3a; font-weight:600; }
+
+/* --- buttons: big, round, thumb-friendly --- */
+.stButton button, .stDownloadButton button, [data-testid="stFormSubmitButton"] button,
+[data-testid="stPopover"] button {
+  border-radius: 16px !important; min-height: 50px; font-weight: 700 !important; font-size: 1rem !important;
+  transition: transform .08s ease, box-shadow .2s;
+}
+.stButton button:active, .stDownloadButton button:active { transform: scale(.97); }
+button[kind="primary"], [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primaryFormSubmit"] {
+  background: linear-gradient(135deg,#d65a3a,#b8432f) !important; border: none !important;
+  box-shadow: 0 8px 20px rgba(184,67,47,.32) !important; color:#fff !important;
+}
+button[kind="secondary"], [data-testid="stBaseButton-secondary"] {
+  background:#fff !important; border:1px solid #ecd9c7 !important; color:#5a3d30 !important;
+}
+button[kind="tertiary"], [data-testid="stBaseButton-tertiary"] {
+  min-height: 36px !important; color:#b8432f !important; font-weight:700 !important; padding-left:0 !important;
+}
+
+/* --- tabs as a segmented control (role selectors work across Streamlit versions) --- */
+[data-testid="stTabs"] [role="tablist"] { background:#f3e3d3; border-radius:16px; padding:4px; gap:2px;
+  border:none !important; box-shadow:none !important; width:100%; display:flex; }
+[data-testid="stTabs"] [role="tab"] { flex:1 1 0; display:flex; justify-content:center; align-items:center;
+  border-radius:12px; height:42px; padding:0 .4rem !important; margin:0 !important; color:#7a5a48;
+  background:transparent; border:none !important; }
+[data-testid="stTabs"] [role="tab"] p { font-size:.86rem !important; font-weight:700; white-space:nowrap; }
+[data-testid="stTabs"] [role="tab"][aria-selected="true"] { background:#fff; color:#b8432f;
+  box-shadow:0 2px 8px rgba(122,31,31,.12); }
+[data-testid="stTabs"] [role="tab"][aria-selected="true"] p { color:#b8432f; }
+[data-testid="stTabs"] .react-aria-SelectionIndicator, [data-testid="stTabs"] [data-baseweb="tab-highlight"],
+[data-testid="stTabs"] [data-baseweb="tab-border"] { display:none !important; }
+[data-testid="stTabs"] > div:first-child { border-bottom:none !important; box-shadow:none !important; }
+[data-testid="stTabs"] > div:first-child::after, [data-testid="stTabs"] > div:first-child::before { display:none !important; }
+
+/* --- radios as pill choices --- */
+[data-testid="stRadio"] > label p { font-weight:700; color:#5a3d30; font-size:.9rem; }
+[data-testid="stRadio"] [role="radiogroup"] { gap:.4rem; flex-wrap:wrap; }
+[data-testid="stRadio"] [role="radiogroup"] > label { background:#fff; border:1px solid #ecd9c7; border-radius:999px;
+  padding:.35rem .8rem .35rem .45rem; margin:0; }
+[data-testid="stRadio"] [role="radiogroup"] > label:has(input:checked) { border-color:#b8432f; background:#fdeee8; }
+
+/* --- inputs --- */
+[data-testid="stTextArea"] textarea, [data-testid="stTextInput"] input {
+  border-radius:16px !important; background:#fff !important; font-size:1rem; }
+[data-testid="stTextArea"] > div, [data-testid="stTextInput"] > div { border-radius:16px; }
+[data-testid="stAudioInput"] > div, [data-testid="stFileUploaderDropzone"] { border-radius:20px !important; background:#fff !important; }
+[data-testid="stFileUploaderDropzone"] { border:2px dashed #e6c9b2 !important; }
+[data-testid="stForm"] { border:none !important; padding:0 !important; }
+
+/* recipe card inside the phone */
+.card { border-radius:22px; padding:1.1rem 1.1rem; }
+.card h1, .card h2 { font-size:1.4rem !important; }
+.cook { border-radius:24px; padding:1.4rem 1.2rem; }
+.cook .big { font-size:1.35rem; }
+
+/* small footer note */
+.made { text-align:center; color:#a88b79; font-size:.72rem; margin-top:.8rem; }
+
+/* alerts, spinners and status in app style */
+[data-testid="stAlert"] { border-radius:16px; }
+[data-testid="stExpander"] details { border-radius:16px; background:#fff; }

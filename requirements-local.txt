@@ -2,5 +2,5 @@ strands-agents[ollama,litellm]>=1.0
 faster-whisper>=1.1
 av>=11
 numpy
-streamlit>=1.40
+streamlit>=1.45
 pydantic>=2
