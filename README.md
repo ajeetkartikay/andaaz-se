@@ -26,7 +26,7 @@ Built for **AWS Winter Hacks 2026** on **Strands Agents** (AWS's open-source age
 
 ![Andaaz Se on a phone: home, the Ingredients tab, the Steps tab with read-aloud, and dark mode](docs/images/app-screens.png)
 
-![The Andaaz decoder: the cook's words, with every vague amount, flame, time and "ready when" cue made measurable](docs/images/decoder.png)
+<p align="center"><img src="docs/images/decoder.png" width="320" alt="The Decoder tab: the cook's words, with every vague amount, flame, time and ready-when cue underlined and numbered"></p>
 
 ## Try it in two minutes
 
@@ -51,8 +51,8 @@ the **Paste text** tab, or record your own.
    - steps with flame level, time, and **"Ready when"** cues in the cook's own words
 5. **The kitchen check** (`andaaz/kitchen.py`) reads the cook's words again and checks the recipe against them
    (see the design rules below).
-6. **🔍 Andaaz decoder**: the cook's own words, with every "thoda sa", flame, time and "jab tak…" highlighted and
-   made measurable, so you can see exactly where each number came from.
+6. **🔍 Andaaz decoder**: the cook's own words, with every "thoda sa", flame, time and "jab tak…" underlined and
+   numbered, with what each one means listed below, so you can see exactly where each number came from.
 7. **Ask the cook**: up to 3 questions only the cook can answer ("ghee 'thoda sa' matlab kitna?"), the same
    in every language. Type the answers and the recipe updates, replacing estimates with real amounts.
 8. **Ingredients tab and Steps tab**: every step on one page, each with its amount, and **🔊 Read all steps
