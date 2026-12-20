@@ -1109,3 +1109,15 @@ def test_read_aloud_says_amounts_like_a_person():
     hi = step_script(3, "1 1/2 कप मैदा, 2 1/2 कप दूध, 180°C पर।", "पानी सूख जाए", "hindi")
     assert hi.startswith("स्टेप 3।") and "डेढ़ कप" in hi and "ढाई कप" in hi and "180 डिग्री" in hi
     assert "Taiyaar" not in hi and "तैयार तब, जब पानी सूख जाए" in hi                # all Devanagari for the Hindi voice
+
+
+def test_her_words_only_when_asked_for():
+    from andaaz.pdf import recipe_pdf
+    from andaaz.render import card_html, to_markdown
+    r = kitchen.draft(GAJAR, "english")
+    said = r.steps[0].dadi_quote
+    assert said and said not in card_html(r) and said in card_html(r, quotes=True)
+    assert said not in to_markdown(r)
+    assert recipe_pdf(r)[:4] == b"%PDF"
+    app = (Path(__file__).parent.parent / "app.py").read_text(encoding="utf-8")
+    assert "Show the cook's own words" in app and 'class="quote" style="margin-left:0"' not in app   # not in Cook mode

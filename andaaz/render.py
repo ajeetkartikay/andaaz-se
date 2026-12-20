@@ -29,8 +29,6 @@ def to_markdown(r: Recipe) -> str:
         lines.append(f"{s.number}. {s.instruction}" + (f"  \n   _{meta}_" if meta else ""))
         if s.sensory_cue:
             lines.append(f"   - 👀 **Ready when:** {s.sensory_cue}")
-        if s.dadi_quote:
-            lines.append(f'   - 🗣️ "{s.dadi_quote}"')
     if r.dadi_tips:
         lines += ["", "## Dadi's tips", ""] + [f"- {t}" for t in r.dadi_tips]
     if r.questions_for_cook:
@@ -90,7 +88,9 @@ def _serves(r: Recipe) -> str:
     return "" if r.servings.strip().lower() in ("ask her", "-", "", "unknown") else f"🍽 Serves {_e(r.servings)} &nbsp;·&nbsp; "
 
 
-def card_html(r: Recipe) -> str:
+def card_html(r: Recipe, quotes: bool = False) -> str:
+    """The recipe card. The cook's own words under each step only when asked for (quotes=True):
+    the steps alone read cleaner, and the Decoder tab has everything they said."""
     est = sum(i.is_estimate for i in r.ingredients)
     ings = "".join(
         f'<div class="ing"><div>{_e(i.name)}{_local(i)}'
@@ -106,7 +106,7 @@ def card_html(r: Recipe) -> str:
         + (f' <span class="meta">· {_e(HEAT[s.heat])}</span>' if HEAT.get(s.heat) else "")
         + (f' <span class="meta">· ⏱ {_e(s.time_hint)}</span>' if s.time_hint else "")
         + (f'<div class="cue">👀 <b>Ready when:</b> {_e(s.sensory_cue)}</div>' if s.sensory_cue else "")
-        + (f'<div class="quote">🗣️ "{_e(s.dadi_quote)}"</div>' if s.dadi_quote else "")
+        + (f'<div class="quote">🗣️ "{_e(s.dadi_quote)}"</div>' if quotes and s.dadi_quote else "")
         + ('<div class="unclear">⚠️ This part wasn\'t clear in the recording. See the questions below.</div>' if s.unclear else "")
         + "</div>" for s in r.steps)
     tips = ("".join(f"<p>💛 {_e(t)}</p>" for t in r.dadi_tips))

@@ -237,7 +237,8 @@ else:
                            mime="application/pdf", use_container_width=True)
         a4.download_button("⬇️\nNotes", render.to_markdown(r), file_name=f"{slug}.md", key="act_notes",
                            use_container_width=True)
-        st.markdown(render.card_html(r), unsafe_allow_html=True)
+        show_words = st.toggle("🗣️ Show the cook's own words under each step", value=False, key="show_words")
+        st.markdown(render.card_html(r, quotes=show_words), unsafe_allow_html=True)
 
     with t_cook:
         if not r.steps:
@@ -254,8 +255,6 @@ else:
                 f'<div class="big">{html.escape(s.instruction)}</div>'
                 + (f'<div class="cue" style="margin-left:0">👀 <b>Ready when:</b> {html.escape(s.sensory_cue)}</div>'
                    if s.sensory_cue else "")
-                + (f'<div class="quote" style="margin-left:0">🗣️ "{html.escape(s.dadi_quote)}"</div>'
-                   if s.dadi_quote else "")
                 + "</div>", unsafe_allow_html=True)
             # hands-free: each step is read out as soon as it shows (turn it off with the switch)
             auto = st.toggle("🔊 Read each step aloud", value=True, key="auto_read")

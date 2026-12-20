@@ -103,10 +103,6 @@ def recipe_pdf(r: Recipe) -> bytes:
             pdf.set_text_color(*GREEN)
             pdf.multi_cell(w - 9, 5, "Ready when: " + _t(s.sensory_cue), new_x="LMARGIN", new_y="NEXT")
             pdf.set_x(pdf.l_margin + 9)
-        if s.dadi_quote:
-            pdf.set_font("noto", size=9.5)
-            pdf.set_text_color(*MUTED)
-            pdf.multi_cell(w - 9, 5, f'Her words: "{_t(s.dadi_quote)}"', new_x="LMARGIN", new_y="NEXT")
         pdf.ln(2)
 
     if r.dadi_tips:
