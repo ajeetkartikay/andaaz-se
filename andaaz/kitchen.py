@@ -29,7 +29,7 @@ FOODS: dict[str, str] = {
     "cheeni": "sugar", "chini": "sugar", "shakkar": "sugar", "gud": "jaggery", "gur": "jaggery",
     "elaichi": "green cardamom", "ilaichi": "green cardamom", "kaju": "cashews", "badam": "almonds",
     "kishmish": "raisins", "pista": "pistachios", "akhrot": "walnuts", "makhane": "fox nuts",
-    "mawa": "mawa (milk solids)", "khoya": "khoya (milk solids)", "khoa": "khoya (milk solids)",
+    "mawa": "mawa (milk solids)", "khoya": "khoya (milk solids)", "khoa": "khoya (milk solids)", "khowa": "khoya (milk solids)", "khova": "khoya (milk solids)",
     "paneer": "paneer", "malai": "fresh cream", "dahi": "curd", "makhan": "butter",
     "namak": "salt", "haldi": "turmeric", "jeera": "cumin", "mirch": "chilli", "lal mirch": "red chilli powder",
     "kali mirch": "black pepper", "dalchini": "cinnamon", "laung": "cloves", "kesar": "saffron",
@@ -113,7 +113,7 @@ EXACT_RE = re.compile(rf"\b{_NUM}\s*(?:kilo|kg|kilogram|litre|liter|ltr|gram|gra
                       r"(?:\s+of\b)?|(?<![\d/])\d+(?:\s*(?:to|-)\s*\d+)?(?![\d/])\s*(?:teaspoons?|tablespoons?|drops?)\b"
                       r"(?:\s+of\b)?", re.I)
 
-HEAT_WORDS = re.compile(r"\baa?n?ch\b|dh[ie]e?m[ie]? aaj|\baanch|\baach|flame|\bgas\b|dh[ie]e?m|\btez\b|\bslow\b|\bhigh\b|\blow\b|\bmedium\b", re.I)
+HEAT_WORDS = re.compile(r"\baa?n?ch\b|dhh?[ie]e?m[ie]? aaj|\baanch|\baach|flame|\bgas\b|\bgais\b|dhh?[ie]e?m|\btez\b|\bslow\b|\bhigh\b|\blow\b|\bmedium\b", re.I)
 TIME_WORDS = re.compile(r"minute|minat|\bmin\b|ghant|second|\bder\b|\bhour|\bhr\b|\d", re.I)
 GENERIC_CUES = ("well combined", "well mixed", "flavor should be balanced", "flavour should be balanced",
                 "aroma should be pleasant", "mixture should be smooth")
@@ -200,7 +200,8 @@ def _end(key: str, words: str) -> int:
 
 
 _NEGATED = re.compile(r"\b(?:bina|without|no)\s+(\w+(?:\s+\w+)?)", re.I)
-_COUNT_FOOD = re.compile(r"\b(\d+|ek|do|doo|teen|tin|chaar|char|paanch|chhe|aadha|aadhi|dedh)\s+(?:(?:bada|badi|bade|chhota|"
+_COUNT_FOOD = re.compile(r"\b(\d+|ek|do|doo|teen|tin|chaar|char|paanch|chhe|aadha|aadhi|dedh)"
+                         r"(?:[\s-]+(\d+|do|teen|tin|chaar|char|paanch|chhe))?\s+(?:bhi\s+)?(?:(?:bada|badi|bade|chhota|"
                          r"chhoti|chhote|medium|sabut|hari|lal)\s+)?$", re.I)
 
 
@@ -244,7 +245,7 @@ def _food_spans(sentence: str, skip: set[str]) -> list[tuple[int, int, str]]:
 
 def _amount_spans(sentence: str) -> list[tuple[int, int, str | None]]:
     """(start, end, measure key or None for an exact amount) for every amount said in the sentence."""
-    low = sentence.lower()
+    low = re.sub(r"(?<=[a-z])-(?=[a-z])", " ", sentence.lower())  # "do-char": same length, positions stay
     found = [(m.start(), m.end(), None) for m in EXACT_RE.finditer(low)]
     for pattern, mkey in measures.PHRASES:
         for m in re.finditer(pattern, low):
@@ -359,6 +360,8 @@ def ingredient_amounts(transcript: str) -> dict[str, list[Amount]]:
                 count_start = c.start() - 1
                 if not any(e > count_start for _, e, _ in _amount_spans(low[:fs])):
                     n = _WORD_NUM.get(c.group(1).lower(), c.group(1))
+                    if c.group(2):  # "do char elaichi": 2-4
+                        n += "-" + _WORD_NUM.get(c.group(2).lower(), c.group(2))
                     out.setdefault(key, []).append(Amount(key, f"{c.group(0).strip()} {sentence[fs:fe]}", n, "", True))
     for key, amts in out.items():
         # a concrete amount beats "andaaz se / swaad anusaar" said about the same food
@@ -581,8 +584,12 @@ CUES: list[tuple[str, str]] = [
     (r"kacc?ha ?pan", "the raw smell is gone"),
     (r"gehra|gahra", "the colour turns a shade darker"),
     (r"chamak", "it looks glossy"),
-    (r"\bsukh", "the liquid has dried up"),
-    (r"patla", "it turns runny again (that's normal, keep going)"),
+    (r"\bsukh(?!a lage|e lage|i lage|a laga|a ho to)", "the liquid has dried up"),  # not "agar sukha lage": if dry
+    (r"na (?:hi )?bahut ga+dh\w*.{0,30}?na (?:hi )?bahut patl\w*", "the syrup is neither too thick nor too thin"),
+    (r"(?<!bahut )\bpatla\b", "it turns runny again (that's normal, keep going)"),
+    (r"\blaa?l ho|\blaal\b.{0,12}\bho ja", "they turn reddish-brown"),
+    (r"chikn[ae]|chikna", "they are smooth"),
+    (r"dara+r nahi|dara+r na\b|bina dara+r", "there are no cracks"),
     (r"(?:ghee|tel|oil)\s+kinaa?re chhod|kinaa?re chhod", "the fat separates at the edges: it's done"),
     (r"khu?s?h?bu|khushboo|khusboo|mehak|mahak", "it smells fragrant"),
     (r"golden|suneh?a?ra|sunah?a?ra", "it turns golden"),
@@ -972,7 +979,7 @@ def clean(recipe: Recipe, transcript: str, output_language: str = "english", ref
             s.heat = "none"
         elif HEAT_WORDS.search(said):  # she said it: her word wins over the model's
             low = said.lower()
-            said_heat = ("low" if re.search(r"dh[ie]e?m|\bslow\b|\blow\b|halki aa?n?ch", low) else
+            said_heat = ("low" if re.search(r"dhh?[ie]e?m|\bslow\b|\blow\b|halki aa?n?ch", low) else
                          "high" if re.search(r"\btez\b|\bhigh\b|full aanch", low) else
                          "medium" if re.search(r"medium|\bmadhyam", low) else None)
             if said_heat:
@@ -1243,7 +1250,7 @@ def _draft_step(number: int, unit: list[str], output_language: str, qty: dict[st
     from .translit import to_roman
     head, whole = unit[0], " ".join(unit)
     low = whole.lower()
-    heat = ("low" if re.search(r"dh[ie]e?m|halki aa?n?ch|\blow\b", low) else
+    heat = ("low" if re.search(r"dhh?[ie]e?m|halki aa?n?ch|\blow\b", low) else
             "high" if re.search(r"\btez\b|\bhigh\b|full aa?n?ch", low) else
             "medium" if re.search(r"medium|madhyam", low) and HEAT_WORDS.search(low) else "none")
     cues = list(dict.fromkeys(t for p, t in CUES if re.search(p, low)))
@@ -1277,6 +1284,10 @@ def _draft_step(number: int, unit: list[str], output_language: str, qty: dict[st
             extra.append("मोटी तरफ़ से" if hi else "moti side se")
         if not keys and not what and re.search(r"\b(?:isko|isse|ise|usko|inko|unko)\b", hlow):
             what = "इसे" if hi else "Isko"
+        if not keys and not what and "shape into balls" not in verbs and re.search(r"\bgol[ea]\b|\bgoliy", hlow):
+            what = "गोले" if hi else "Gole"  # "dhire dhire gole dal denge"
+        elif not keys and not what and re.search(r"chaa?shni\s+(?:me|men|mein)\b", hlow) and (d := dish_in(head)):
+            what = "चाशनी में" if hi else f"{d.capitalize()} ko chashni mein"
         if re.search(r"thoda[ -]thoda|little by little", hlow):
             extra.append("थोड़ा-थोड़ा करके" if hi else "thoda thoda karke")
         if re.search(r"pre ?heated oven|pri ?h[ie]e?ted o", hlow):
@@ -1320,12 +1331,15 @@ _ENDS = re.compile(
     r"banao|bana\s+do|utaar\s+lo|utaaro|parosna|paroso|serve\s+karo|add\s+karo|stir\s+karo|"
     # the polite recipe-video forms: "daalen", "milaen", "bake karen"
     r"daa?len|daa?lein|karen|karein|kar\s+len|kar\s+lein|milaa?en|milaa?yen|chhaa?n\s+len|phent?en|"
-    r"rakhen|rakh\s+den|nikaa?len|pakaa?en|bhunen|ubaa?len|chalaa?en|dhak\s+den|kaat\s+len))"
+    r"rakhen|rakh\s+den|nikaa?len|pakaa?en|bhunen|ubaa?len|chalaa?en|dhak\s+den|kaat\s+len|"
+    # how grandmothers say it: "daal denge", "bana lenge", "garam karenge", "hone chahiye"
+    r"[a-z]+\s+(?:denge|lenge|dijiye|lijiye)|karenge|rakhenge|talenge|pakayenge|milayenge|banayenge|daalenge|"
+    r"chahiye|chahie))"
     r"(?=\s+(?!(?:aur|ya|tab|to|ki|ke|ka|hai|hain|na|tak)\b)(?!jab\s+tak\b)\w)", re.I)
 
 
 # "...na aaye phir doodh daalo": 'phir' / 'uske baad' starts a new instruction ('phir se' = again).
-_THEN = re.compile(r"(?<=\w)(?=\s+(?:phir|fir|uske\s+baa?d|iske\s+baa?d)\b(?!\s+se\b))", re.I)
+_THEN = re.compile(r"(?<=\w)(?=\s+(?:phir|fir|uske\s+baa?d|iske\s+baa?d|ab(?!\s+tak))\b(?!\s+se\b))", re.I)
 
 
 _FRACTIONS = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8"}
@@ -1367,15 +1381,17 @@ _VERBS_EN = [
     (r"chhaa?n|chhann?i|\bsift", "sift"), (r"phen?t|\bpha+t(?:en|o|ein)\b|whisk|\bbeat", "whisk"), (r"cut and fold|\bfold", "fold in"),
     (r"\bmila|milaa?e|milaa?o|milaa?y|\bmix", "mix"), (r"\bghol\b", "make a batter with"),
     (r"preheat(?!ed)", "preheat"), (r"\bbake\b|\bbek\b", "bake"), (r"ubaa?l|\bboil", "boil"),
-    (r"bhoo?n|\bbhun|\broast", "roast"), (r"\btal\b|\btalo\b|\bfry", "fry"), (r"\bsek|\bsenk", "toast"),
+    (r"bhoo?n|\bbhun|\broast", "roast"), (r"\btal\b|\btalo\b|\btaln[ae]\b|\btalenge|\bfry", "fry"), (r"\bsek|\bsenk", "toast"),
     (r"\bbel\b|\bbelo\b", "roll out"), (r"garam kar|\bheat", "heat"), (r"pakaa?o|pakaa?e|\bpaka\b|pakne de|\bcook\b", "cook"),
     (r"chalaa?o|chalaa?e|chalate|\bstir", "stir"), (r"\bkaat|\bkato\b|\bchop", "chop"), (r"\bdho\b|\bdho ke\b|\bdho lo\b|\bwash", "wash"),
     (r"\bchheel|\bpeel", "peel"), (r"\bpees\b|\bpees lo|\bpeeso\b|\bgrind|\bblend", "grind"),
-    (r"kaddukas|\bgrate", "grate"), (r"bhigo|\bsoak", "soak"), (r"dhak|\bcover", "cover"),
+    (r"kaddukas|\bgrate", "grate"), (r"bhigo|bhigne|\bsoak|chhod\s+(?:denge|do|de|dijiye|den)\b", "soak"),
+    (r"\bgol[ea]i?\s+bana|\bgoliy[aā]n?\s+bana|\bladd?oo?\s+bana|\bpede?\s+bana", "shape into balls"), (r"dhak|\bcover", "cover"),
     (r"nikaa?l|\btake out", "take out"), (r"\btap\b", "tap"), (r"check kar|\bcheck\b", "check"),
     (r"paroso|parosna|\bserve|garam[ -]garam (?:khaa?na|khao|khilao|khaiye)", "serve"),
-    (r"\bupar se\b(?!\s+dhak)|\bgarnish|\bsaja(?:o|en|ein|a do)?\b", "top with"), (r"\bdaa?l(?:o|en|ein|e|kar|akar|\s+(?:do|de|dijiye|kar|ke))\b|\bdaal\b(?!\s+(?:ka|ki|ke)\b)|\badd\b|\bput\b",
+    (r"\bupar se\b(?!\s+dhak)|\bgarnish|\bsaja(?:o|en|ein|a do)?\b", "top with"), (r"\bdaa?l(?:o|en|ein|e|kar|akar|enge|\s+(?:do|de|dijiye|kar|ke|denge|dena|dein))\b|\bdaal\b(?!\s+(?:ka|ki|ke)\b)|\badd\b|\bput\b",
                                             "add"),
+    (r"\ble\s+(?:lenge|lo|lijiye|len)\b|\blena\b", "take"),
 ]
 
 
@@ -1457,6 +1473,10 @@ def _english_step(sentence: str, qty: dict[str, str] | None = None) -> str | Non
         what = "the " + what
     elif re.search(r"\b(?:isko|isse|ise|usko|inko|unko)\b", low):
         what = "it"  # "ab isko kaddukas kar le": grate it
+    if not what and verbs[0] != "shape into balls" and re.search(r"\bgol[ea]\b|\bgoliy", low):
+        what = "the balls"  # "dhire dhire gole dal denge"
+    elif not what and (d := dish_in(sentence)) and re.search(r"chaa?shni", low):
+        what = "the " + d  # "sare gulab jamun chashni men dalakar": the gulab jamun
     acts = list(verbs[:2])
     if acts[0] == "stir" and re.search(r"chalaa?te\s+(?:reh|raho|rahe|rahen|rahiye)|lagaa?taa?r", low):
         acts[0] = "keep stirring"  # "chalate reh": don't stop
@@ -1466,10 +1486,18 @@ def _english_step(sentence: str, qty: dict[str, str] | None = None) -> str | Non
         acts, what = ["pour"], "the batter"  # "cake tin ... usme dalen": the batter goes in
     if acts == ["top with"] and not what:
         acts = ["top it"]
+    if acts == ["mix"] and not what:
+        what = "well" + (" by hand" if re.search(r"\bhaa?th\s+se\b", low) else "")
+    if acts[:2] == ["add", "soak"] and what:  # "chashni men dalakar chhod denge"
+        line = f"Add {what} to the syrup and let them soak" if re.search(r"chaa?shni", low) else \
+            f"Add {what} and let them soak"
+        return line + "."
     line = " and ".join(acts)
     line = line[:1].upper() + line[1:] + (f" {what}" if what else "")
     if "grate" in verbs and re.search(r"mot[ie]\s+(?:wali|wale|waali)?\s*(?:side|taraf)", low):
         line += " on the coarse side"
+    if re.search(r"\bagar\s+(?:\w+\s+)?sukh", low):  # "agar sukha lage to doodh": only if it's dry
+        line = "If the dough feels dry, " + line[:1].lower() + line[1:]
     if c := _THICK_IF.search(low):  # "agar batter thick ho to ... milk daalo": only if it's thick
         line = f"If the {c.group(1)} is too thick, " + line[:1].lower() + line[1:]
     if _FLOWY.search(low):
@@ -1482,10 +1510,17 @@ def _english_step(sentence: str, qty: dict[str, str] | None = None) -> str | Non
         line += " to the kadhai"
     if re.search(r"\bmedium\s+aa?n?ch|madhyam", low):
         line += " on medium heat"
-    elif re.search(r"dh[ie]e?m[ie]?\s+aa?n?ch|halki\s+aa?n?ch|\blow (?:flame|heat)", low):
+    elif re.search(r"dhh?[ie]e?m[ie]?\s+(?:aa?n?ch|gas|gais)|(?:gas|gais|aa?n?ch)\s+dhh?[ie]e?m|halki\s+aa?n?ch|"
+                   r"\blow (?:flame|heat)", low):
         line += " on low heat"
     elif re.search(r"\btez\s+aa?n?ch|\bhigh (?:flame|heat)|full\s+aa?n?ch", low):
         line += " on high heat"
+    if re.search(r"chaa?shni\s+(?:me|men|mein)\b", low) and verbs[0] in ("add", "soak"):
+        line += " to the syrup"
+    elif re.search(r"chaa?shni\s+banaa?n?e", low):
+        line = "For the syrup, " + line[:1].lower() + line[1:]
+    if re.search(r"\bchhote[ -]chhote\b", low) and "shape into balls" in verbs:
+        line = line.replace("shape into balls", "shape into small balls")
     if re.search(r"\bbowl\b", low) and "sift" in verbs:
         line += " into a bowl"
     if re.search(r"cake tin|\btin\b", low) and "add" in verbs:

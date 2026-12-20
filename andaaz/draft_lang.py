@@ -14,7 +14,7 @@ FOODS_HI: dict[str, str] = {
     "cheeni": "चीनी", "chini": "चीनी", "shakkar": "शक्कर", "sugar": "चीनी", "gud": "गुड़", "gur": "गुड़",
     "elaichi": "इलायची", "ilaichi": "इलायची", "ilaychi": "इलायची", "elaychi": "इलायची", "kaju": "काजू",
     "badam": "बादाम", "kishmish": "किशमिश", "pista": "पिस्ता", "akhrot": "अखरोट", "makhane": "मखाने",
-    "mawa": "मावा", "khoya": "खोया", "khoa": "खोया", "paneer": "पनीर", "malai": "मलाई", "dahi": "दही",
+    "mawa": "मावा", "khoya": "खोया", "khoa": "खोया", "khowa": "खोया", "khova": "खोया", "paneer": "पनीर", "malai": "मलाई", "dahi": "दही",
     "curd": "दही", "yogurt": "दही", "makhan": "मक्खन", "butter": "मक्खन", "namak": "नमक", "salt": "नमक",
     "haldi": "हल्दी", "jeera": "जीरा", "mirch": "मिर्च", "lal mirch": "लाल मिर्च", "kali mirch": "काली मिर्च",
     "hari mirch": "हरी मिर्च", "dalchini": "दालचीनी", "laung": "लौंग", "kesar": "केसर", "jaiphal": "जायफल",
@@ -47,7 +47,7 @@ VERBS: dict[str, tuple[str, str]] = {
     "toast": ("seko", "सेकें"), "roll out": ("belo", "बेलें"), "heat": ("garam karo", "गरम करें"), "cook": ("pakao", "पकाएँ"),
     "stir": ("chalate raho", "चलाते रहें"), "chop": ("kaato", "काटें"), "wash": ("dho lo", "धो लें"),
     "peel": ("chheel lo", "छील लें"), "grind": ("pees lo", "पीस लें"), "grate": ("kaddukas karo", "कद्दूकस करें"),
-    "soak": ("bhigo do", "भिगो दें"), "cover": ("dhak do", "ढक दें"), "take out": ("nikaal lo", "निकाल लें"),
+    "soak": ("bhigo do", "भिगो दें"), "shape into balls": ("gole bana lo", "गोले बना लें"), "take": ("lo", "लें"), "cover": ("dhak do", "ढक दें"), "take out": ("nikaal lo", "निकाल लें"),
     "tap": ("thapthapao", "थपथपाएँ"), "check": ("check karo", "जाँच लें"), "serve": ("paroso", "परोसें"),
     "add": ("daalo", "डालें"), "top with": ("upar se daalo", "ऊपर से डालें"),
 }

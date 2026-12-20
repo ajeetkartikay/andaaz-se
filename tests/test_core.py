@@ -1068,3 +1068,24 @@ def test_english_step_says_what_her_words_say():
     assert "If the batter is too thick, add and mix the milk, a little at a time." in lines   # "agar batter thik ho"
     assert "Gently fold the batter, until it flows smoothly off the spoon." in lines        # "phloi batter hone tak"
     assert "Pour the batter into the cake tin lined with butter paper." in lines
+
+
+def test_real_grandmother_gulab_jamun_future_tense():
+    """A real recording (Amazon Transcribe, checked against what she said): she speaks in the future tense
+    ("daal denge", "bana lenge", "garam karenge"), says "khowa", "do-char elaichi", "agar sukha lage"."""
+    t = (Path(__file__).parent / "data" / "gulab_jamun_transcribe.txt").read_text(encoding="utf-8")
+    r = kitchen.draft(t, "english")
+    names = {i.name: i.quantity for i in r.ingredients}
+    assert "Khoya (milk solids)" in names and names["Green cardamom"] == "2-4"
+    lines = [s.instruction for s in r.steps]
+    assert len(lines) >= 9
+    assert "If the dough feels dry, add about 1/4 cup milk." in lines
+    assert any(x.startswith("Shape into") for x in lines)
+    assert any("on low heat" in x for x in lines)
+    assert any("reddish-brown" in x for x in lines)
+    assert lines[-1] == "Add the gulab jamun to the syrup and let them soak."
+    cues = {s.label for s in kitchen.decode(t)}
+    assert "the liquid has dried up" not in cues  # "agar sukha lage" is a condition, not a ready-cue
+    assert {"they turn reddish-brown", "the syrup is neither too thick nor too thin"} <= cues
+    hi = kitchen.draft(t, "hinglish")
+    assert hi.steps[-1].instruction.startswith("Gulab jamun ko chashni mein")
