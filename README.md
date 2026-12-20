@@ -96,6 +96,26 @@ the **Paste text** tab, or record your own.
 10. **📚 Family cookbook**: save the recipe (once: saving again never makes a duplicate) and get a link the whole
     family can open and cook from. On AWS it lives in Amazon DynamoDB; on a laptop, in a local folder. Audio is never kept.
 
+## See the AI in action
+
+A real run, not a mock-up: the gajar ka halwa voice note in [`samples/`](samples) through the Strands agent on a
+laptop (qwen3:1.7b with Ollama, the smallest model we support). The left column is the cook's own words, the
+middle is what the model wrote, and the right is what Andaaz Se shows after the kitchen check. The model's
+output is kept word for word in `tests/test_core.py` (`_sloppy_recipe`), so a test fails if the check ever lets
+one of these slips through.
+
+| The cook said | The model wrote | Andaaz Se shows |
+| --- | --- | --- |
+| "thoda sa ghee daal" … "do teen bade chammach" | Ghee, 1/2 cup | Ghee, **1-2 tbsp + 3 to 4½ tbsp later** *(estimate, the cook's words shown)* |
+| "cheeni daal, andaaz se, main toh ek katori" | Cheeni (chickpea flour), 3/4 cup | Sugar, **3/4 cup (~150 g)**, from "ek katori" |
+| "elaichi, chutki bhar pisi hui" | Elaichi (cumin), 1 tsp | Green cardamom, **1/8 tsp** |
+| "do teen bade chammach" | Chamach (oil), 3 tbsp, as an ingredient | Removed: a spoon is not an ingredient |
+| "ek mutthi kaju badam kishmish" | *(forgotten)* | Cashews, almonds, raisins, **1/4 cup each** |
+| "medium aanch pe bhoon, das pandrah minute, jab tak kaccha pan na chala jaaye" | Medium heat, 20-25 min, "should be well combined", on every step | Medium, **10-15 min**, ready when **the raw smell is gone and it looks glossy** |
+| "jab ghee kinare chhodne lage na, tab samajh le ban gaya" | *(missing)* | **The fat separates at the edges: it's done** |
+
+On Amazon Bedrock the bigger model makes far fewer slips, and the same check still grounds every number.
+
 ## Design rules: the numbers aren't the AI's
 
 An AI that invents "1/2 cup of ghee" is worse than no recipe. So the model writes the words, and code decides
