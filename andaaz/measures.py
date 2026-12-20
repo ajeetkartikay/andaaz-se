@@ -185,7 +185,18 @@ def estimate(phrase: str, ingredient: str) -> Estimate:
         return Estimate(phrase, ingredient, category, "unknown", "-", "low",
                         "No rule for this combination. Ask the cook.")
     qty, metric, conf, note = row
+    if category == "flour" and "of flour" in note and not re.search(
+            r"\b(?:atta|aata|maida|meda|besan|flour|chawal ka aata|makki)\b", ingredient.lower()):
+        note = note.replace("of flour", f"of {_powder_name(ingredient)}")  # powdered sugar is not flour
     return Estimate(phrase, ingredient, category, qty, metric, conf, note)
+
+
+def _powder_name(ingredient: str) -> str:
+    text = ingredient.lower()
+    for w in sorted(CATEGORY_KEYWORDS["flour"], key=len, reverse=True):
+        if re.search(rf"\b{re.escape(w)}", text):
+            return w
+    return "it"
 
 
 # --- "do cup", "aadha katori", "do teen chammach": how many of the measure -----------------

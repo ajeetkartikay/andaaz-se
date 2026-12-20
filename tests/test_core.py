@@ -1268,3 +1268,16 @@ def test_readme_is_up_to_date():
     md = (root / "README.md").read_text(encoding="utf-8")
     assert "Boli se, Recipe tak" in md and "Cook mode" not in md and "Ask dadi" not in md
     assert "docs/images/app-screens.png" in md and (root / "docs" / "images" / "app-screens.png").exists()
+
+
+def test_powders_are_not_called_flour_and_maida_is_spelt_right():
+    from andaaz import measures
+    sugar = measures.estimate("1 cup", "Powdered sugar")
+    milk = measures.estimate("1 cup", "Milk powder")
+    assert "of powdered sugar" in sugar.note and "flour" not in sugar.note
+    assert "of milk powder" in milk.note and "flour" not in milk.note
+    assert "of flour" in measures.estimate("1 cup", "Refined flour (maida)").note
+    raw = (Path(__file__).parent / "data" / "eggless_cake_transcribe.txt").read_text(encoding="utf-8")
+    r = kitchen.draft(raw, "english")
+    flour = next(i for i in r.ingredients if "flour" in i.name.lower())
+    assert "meda" not in f"{flour.name} {flour.local_name or ''}".lower()

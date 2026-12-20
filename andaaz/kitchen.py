@@ -1055,7 +1055,14 @@ def clean(recipe: Recipe, transcript: str, output_language: str = "english", ref
     for q in r.questions_for_cook:  # the amounts in a question are the model's guesses: ask plainly
         q.question = re.sub(r"\s{2,}", " ", QTY_RE.sub("", _fix_words(q.question))).replace(" ,", ",")
     # questions about amounts the table already answered well are noise; keep the rest
+    for ing in r.ingredients:  # the way families spell it, not the way speech-to-text heard it
+        if ing.local_name:
+            ing.local_name = _LOCAL_SPELLING.get(ing.local_name.strip().lower(), ing.local_name)
+        ing.name = re.sub(r"\((?:meda|maeda)\)", "(maida)", ing.name, flags=re.I)
     return r
+
+
+_LOCAL_SPELLING = {"meda": "maida", "maeda": "maida", "medha": "maida"}
 
 
 # --- The "Andaaz decoder": her words, with every vague amount, time and cue explained --------------
