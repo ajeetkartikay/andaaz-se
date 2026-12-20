@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from .schema import Recipe
 
 HEAT = {"low": "🔥 low", "medium": "🔥🔥 medium", "high": "🔥🔥🔥 high", "off": "flame off", "none": ""}
@@ -12,7 +14,8 @@ def to_markdown(r: Recipe) -> str:
     if r.cook_name:
         lines.append(f"_From {r.cook_name}'s voice note, written down with Andaaz Se._")
     lines += [f"> {r.winter_note}", "",
-              f"**Serves:** {r.servings} · **Time:** {r.total_time}", "", "## Ingredients", ""]
+              (f"**Serves:** {r.servings} · " if _serves(r) else "") + f"**Time:** {r.total_time}", "",
+              "## Ingredients", ""]
     for i in r.ingredients:
         name = f"{i.name} ({i.local_name})" if i.local_name and i.local_name.lower() not in i.name.lower() else i.name
         line = f"- **{i.quantity}** {name}"
@@ -36,7 +39,7 @@ def to_markdown(r: Recipe) -> str:
 
 
 def to_whatsapp(r: Recipe) -> str:
-    out = [f"*{r.title}* 🥕", f"_{r.winter_note}_", "", f"Serves {r.servings} · {r.total_time}", "", "*Ingredients*"]
+    out = [f"*{r.title}* 🥕", f"_{r.winter_note}_", "", (f"Serves {r.servings} · " if _serves(r) else "") + f"{r.total_time}", "", "*Ingredients*"]
     for i in r.ingredients:
         out.append(f"• {i.quantity} {i.name}" + (" (approx)" if i.is_estimate else ""))
     out += ["", "*Steps*"]
@@ -58,6 +61,35 @@ def _local(i) -> str:
             if i.local_name and i.local_name.lower() not in i.name.lower() else "")
 
 
+# What each "Recipe in" choice gives, shown under the picker: Hinglish and Hindi are the same language,
+# in English (Roman) letters vs Hindi (Devanagari) letters
+LANG_HINT = {"english": 'English words. Example: "Add the milk."',
+             "hinglish": 'Hindi words in English letters. Example: "Doodh daalo."',
+             "hindi": 'Hindi words in Hindi letters. Example: "दूध डालें।"'}
+
+
+def _qty_html(quantity: str) -> str:
+    """'1-2 tbsp (~15-25 g) + 3 to 4 1/2 tbsp (~40-60 g)': one amount per line, grams small, so a phone
+    shows it in two neat lines instead of one cramped wrap."""
+    later = quantity.endswith(" later")
+    parts = [p.strip() for p in quantity.removesuffix(" later").split(" + ")]
+    out = []
+    for n, p in enumerate(parts):
+        m = re.match(r"^(.*?)\s*(\(~[^)]*\))$", p)
+        if m:  # "4 1/2 tbsp" -> "4½ tbsp": shorter on a phone
+            m = re.match(r"^(.*?)\s*(\(~[^)]*\))$", re.sub(r"(\d) (1/2|1/4|3/4)\b", lambda f: f.group(1) + _GLYPH[f.group(2)], p))
+        body = f'{_e(m.group(1))} <span class="metric">{_e(m.group(2))}</span>' if m else _e(p)
+        out.append(("+ " if n else "") + body + (" later" if later and n and n == len(parts) - 1 else ""))
+    return "<br>".join(out)
+
+
+_GLYPH = {"1/2": "½", "1/4": "¼", "3/4": "¾"}
+
+
+def _serves(r: Recipe) -> str:
+    return "" if r.servings.strip().lower() in ("ask her", "-", "", "unknown") else f"🍽 Serves {_e(r.servings)} &nbsp;·&nbsp; "
+
+
 def card_html(r: Recipe) -> str:
     est = sum(i.is_estimate for i in r.ingredients)
     ings = "".join(
@@ -66,7 +98,7 @@ def card_html(r: Recipe) -> str:
            + (f" · {_e(i.estimate_note)}" if i.estimate_note else "") + "</span>"
            if i.is_estimate and i.original_phrase else
            (f'<br><span class="said">{_e(i.estimate_note)}</span>' if i.is_estimate and i.estimate_note else ""))
-        + f'</div><div class="q">{_e(i.quantity)}'
+        + f'</div><div class="q">{_qty_html(i.quantity)}'
         + ('<span class="badge">estimate</span>' if i.is_estimate else "") + "</div></div>"
         for i in r.ingredients)
     steps = "".join(
@@ -81,8 +113,8 @@ def card_html(r: Recipe) -> str:
     return (
         f'<div class="card"><h2 style="margin-top:0">{_e(r.title)}</h2>'
         f'<p class="winter">{_e(r.winter_note)}</p>'
-        f'<p class="meta">🍽 Serves {_e(r.servings)} &nbsp;·&nbsp; ⏱ {_e(r.total_time)} &nbsp;·&nbsp; '
-        f'🗣 {_e(r.language_detected)} &nbsp;·&nbsp; {est} amounts estimated</p></div>'
+        f'<p class="meta">{_serves(r)}⏱ {_e(r.total_time)} &nbsp;·&nbsp; '
+        f'🗣 she spoke {_e(r.language_detected)} &nbsp;·&nbsp; {est} amounts estimated</p></div>'
         f'<div class="card"><h3 style="margin-top:0">Ingredients</h3>{ings}</div>'
         f'<div class="card"><h3 style="margin-top:0">Steps</h3>{steps}</div>'
         + (f'<div class="card"><h3 style="margin-top:0">Dadi\'s secrets</h3>{tips}</div>' if tips else "")

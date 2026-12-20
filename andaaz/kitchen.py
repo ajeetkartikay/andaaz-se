@@ -74,6 +74,7 @@ def food_keys(text: str, mentioned: list[str] | None = None) -> list[str]:
     # "sugar" in a model-written step is her "cheeni": one food (the `mentioned` step below picks her spelling)
     keys = keys_in(text, FOODS)
     t = _UTENSILS.sub(lambda m: "#" * len(m.group(0)), _words(text))
+    t = re.sub(r"(?<= )full cream(?= (?:doodh|dudh|milk) )", lambda m: "#" * len(m.group(0)), t)
     for k in keys:  # "Mawa (milk solids)": the word "milk" here explains mawa, it isn't doodh
         for w in _words(FOODS[k]).split():
             t = t.replace(f" {w} ", " ")
@@ -129,6 +130,8 @@ def keys_in(text: str, table: dict[str, str]) -> list[str]:
     t = _words(text)
     if table is FOODS:  # "butter paper", "cake tin", "chai channi": things she uses, not food
         t = _UTENSILS.sub(lambda m: "#" * len(m.group(0)), t)
+        # "full cream doodh" is a kind of milk: no separate "cream" in the recipe
+        t = re.sub(r"(?<= )full cream(?= (?:doodh|dudh|milk) )", lambda m: "#" * len(m.group(0)), t)
     found: dict[str, int] = {}
     for k in sorted(table, key=len, reverse=True):
         if (i := t.find(f" {k} ")) >= 0:
@@ -686,8 +689,9 @@ def _add_actions(s) -> None:
 
 def _mention_forgotten(steps: list) -> None:
     """A food she adds in this step's words but no step's instruction mentions: say it."""
+    from .draft_lang import FOODS_HI
     all_text = " ".join(s.instruction for s in steps)
-    named = set(food_keys(all_text))
+    named = set(food_keys(all_text)) | {k for k, v in FOODS_HI.items() if k in FOODS and v in all_text}
     for s in steps:
         if not re.search(r"\bdaal|\bdal de|\bdaalo|\bmila|\badd\b|\bdalna", s.dadi_quote or "", re.I):
             continue
@@ -916,7 +920,9 @@ def clean(recipe: Recipe, transcript: str, output_language: str = "english", ref
     # no "water: dog", no "Gulab Jamun: 4-6" as an ingredient of gulab jamun
     dish = (dish_in(transcript) or "").lower()
     title_words = {w for w in _words(r.title).split() if len(w) > 3 and w not in ("recipe", "dadi")}
-    kept = [i for i in kept if not (title_words and set(_words(i.name).split()) <= title_words | {"recipe"})
+    main = main_food(transcript)
+    kept = [i for i in kept if not (title_words and set(_words(i.name).split()) <= title_words | {"recipe"}
+                                    and main not in food_keys(i.name))
             and not (dish and dish in i.name.lower())]
     for ing in kept:
         if not _SANE_QTY.search(ing.quantity):
@@ -1098,34 +1104,30 @@ def draft(transcript: str, output_language: str = "english") -> Recipe:
         else:
             joined.append(x)
     sentences = joined
-    steps = []
+    # A sentence with no action of hers ("Lal wali Delhi gajar, sardi mein hi milti hai", "Jab ghee kinare
+    # chhodne lage, tab samajh le ban gaya") belongs to the step before it: its words, time and 'ready when'
+    # go there, so every step is something to do and nothing she said is lost.
+    units: list[list[str]] = []
+    done: str | None = None
     for x in sentences:
-        if _DONE.search(x) and steps and x is sentences[-1]:  # "aapka cake taiyar ho jayega": the last step
-            steps.append(Step(number=len(steps) + 1,
-                              instruction=("It's ready." if output_language == "english" else x[:1].upper() + x[1:]),
-                              dadi_quote=x[:1].upper() + x[1:] if output_language == "english" else None))
+        if _DONE.search(x) and units and x is sentences[-1]:  # "aapka cake taiyar ho jayega": the last step
+            done = x[:1].upper() + x[1:]
             continue
-        if not (food_keys(x) or _COOKING_SIGNAL.search(x) or _amount_spans(x)):
-            continue
+        if not (food_keys(x) or _COOKING_SIGNAL.search(x) or _amount_spans(x) or _verbs(x)):
+            continue  # "Ab isko moti wali side se kaddukas kar le" names no food, but is a step
         if re.match(r"\W*(?:ingredients?|you will need|you need|saamagri|samagri|saamagriyan|cheezein)\b", x, re.I) \
                 or (len(_amount_spans(x)) >= 2 and not _COOKING_SIGNAL.search(x) and not _ENDS.search(x + " x")
                     and not re.search(r"\b(?:daa?l|mila|kar|add|mix|put|pour)", x, re.I)):
             continue  # her list of what she'll use: the ingredients come from the kitchen table instead
-        low = x.lower()
-        heat = ("low" if re.search(r"dh[ie]e?m|halki aa?n?ch|\blow\b", low) else
-                "high" if re.search(r"\btez\b|\bhigh\b|full aa?n?ch", low) else
-                "medium" if re.search(r"medium|madhyam", low) and HEAT_WORDS.search(low) else "none")
-        cues = [t for p, t in CUES if re.search(p, low)]
-        if output_language == "hindi":
-            cues = [CUES_HI.get(c, c) for c in cues]
-        cue = "; ".join(cues)
-        said = x[:1].upper() + x[1:]
-        english = _english_step(x) if output_language == "english" else None
-        if output_language == "english" and (not english or len(english.split()) < 3):
-            english = _english_fallback(x, english)  # every step reads in English; her words stay below it
-        steps.append(Step(number=len(steps) + 1, instruction=english or said, dadi_quote=said if english else None,
-                          heat=heat, time_hint=spoken_time(x),
-                          sensory_cue=(cue[:1].upper() + cue[1:]) if cue else None))
+        if _verbs(x) or not units:
+            units.append([x])
+        else:
+            units[-1].append(x)
+    steps = [_draft_step(i + 1, u, output_language) for i, u in enumerate(units)]
+    if done:
+        steps.append(Step(number=len(steps) + 1,
+                          instruction={"english": "It's ready.", "hindi": "तैयार है।"}.get(output_language, "Taiyaar hai."),
+                          dadi_quote=done))
     if not keys_in(transcript, FOODS) and not any(food_keys(x) for x in sentences):
         from .schema import Question
         return Recipe(title="No recipe found", language_detected="Hinglish", servings="-", total_time="-",
@@ -1143,8 +1145,89 @@ def draft(transcript: str, output_language: str = "english") -> Recipe:
                ingredients=[], steps=steps, confidence="low")
     # the same check fills in every food she named with the kitchen-table amount, and the questions to ask her
     r = clean(r, transcript, output_language, strict=False)
+    if output_language == "hindi":  # Devanagari all the way: "Gajar" -> "गाजर"
+        from .draft_lang import FOODS_HI
+        for ing in r.ingredients:
+            k = re.sub(r"\s*\(.*", "", ing.name).strip().lower()
+            if k in FOODS_HI:
+                ing.name, ing.local_name = FOODS_HI[k], None
+        if not dish and main in FOODS_HI:
+            r.title = f"दादी की {FOODS_HI[main]} की रेसिपी"
+        elif not dish:
+            r.title = "दादी की रेसिपी"
+    elif output_language == "hinglish" and not dish:
+        r.title = f"Dadi ki {main.title()} recipe" if main else "Dadi ki recipe"
     r.questions_for_cook = _questions(r)
     return r
+
+
+_HI_STATE = {"fluffy": "फूला हुआ", "smooth": "चिकना", "soft": "नरम", "golden": "सुनहरा", "light": "हल्का"}
+
+
+def _draft_step(number: int, unit: list[str], output_language: str):
+    """One step from one of her actions, plus the sentences about it that follow (her 'ready when', her tips)."""
+    from .draft_lang import FOODS_HI, local_step, toothpick
+    from .schema import Step
+    from .translit import to_roman
+    head, whole = unit[0], " ".join(unit)
+    low = whole.lower()
+    heat = ("low" if re.search(r"dh[ie]e?m|halki aa?n?ch|\blow\b", low) else
+            "high" if re.search(r"\btez\b|\bhigh\b|full aa?n?ch", low) else
+            "medium" if re.search(r"medium|madhyam", low) and HEAT_WORDS.search(low) else "none")
+    cues = list(dict.fromkeys(t for p, t in CUES if re.search(p, low)))
+    if output_language == "hindi":
+        cues = [CUES_HI.get(c, c) for c in cues]
+    elif output_language == "hinglish":
+        cues = [to_roman(CUES_HI[c]) if c in CUES_HI else c for c in cues]
+    cue = "; ".join(cues)
+    time = spoken_time(head) or spoken_time(whole)
+    said = whole[:1].upper() + whole[1:]
+    if output_language == "english":
+        line = _english_step(head)
+        if not line or len(line.split()) < 2:
+            line = _english_fallback(head, line)  # every step reads in English; her words stay below it
+    else:
+        hlow = head.lower()
+        verbs, keys = _verbs(head), _keys_named(head)
+        hi = output_language == "hindi"
+        what, extra, where = "", [], ""
+        if re.search(r"dry ingredients", hlow):
+            what = ("सूखी सामग्री को घोल में" if hi else "Dry ingredients ko batter mein") \
+                if re.search(r"\bbatter\b", hlow) else ("सूखी सामग्री" if hi else "Dry ingredients")
+        elif not keys and re.search(r"\bbatter\b", hlow):
+            what = "घोल" if hi else "Batter"
+        if re.search(r"cake tin|\btin\b", hlow) and "add" in verbs:
+            where = (("बटर पेपर लगे " if hi else "Butter paper lage ") if "butter paper" in hlow else "") + \
+                ("केक टिन में" if hi else "cake tin mein")
+            where = where[:1].upper() + where[1:]
+            what = what or ("घोल" if hi else "batter")
+        if "grate" in verbs and re.search(r"mot[ie]\s+(?:wali|wale|waali)?\s*(?:side|taraf)", hlow):
+            extra.append("मोटी तरफ़ से" if hi else "moti side se")
+        if not keys and not what and re.search(r"\b(?:isko|isse|ise|usko|inko|unko)\b", hlow):
+            what = "इसे" if hi else "Isko"
+        if re.search(r"thoda[ -]thoda|little by little", hlow):
+            extra.append("थोड़ा-थोड़ा करके" if hi else "thoda thoda karke")
+        if re.search(r"pre ?heated oven|pri ?h[ie]e?ted o", hlow):
+            extra.append("पहले से गरम ओवन में" if hi else "pehle se garam oven mein")
+        if temp := re.search(r"(\d{2,3})\s*°?\s*(?:c\b|degree|digri)", hlow):
+            extra.append(f"{temp.group(1)}°C पर" if hi else f"{temp.group(1)}°C par")
+        if m := re.search(r"\b(fluffy|smooth|soft|golden|light)\s+hone\s+tak\b", hlow):
+            extra.append(f"{_HI_STATE[m.group(1)]} होने तक" if hi else f"{m.group(1)} hone tak")
+        line = toothpick(head, output_language, time) or local_step(verbs, keys, output_language, heat=heat,
+                          time=time if verbs and verbs[-1] in ("bake", "boil", "roast", "cook", "stir", "fry", "soak") else None,
+                          again=bool(re.search(r"\bphir se\b(?!\s+patla)", hlow)),
+                          hot=bool(re.search(r"garam[ -]garam", hlow)),
+                          keep=bool(re.search(r"chalaa?te\s+(?:reh|raho|rahe|rahen|rahiye)|lagaa?taa?r", hlow)),
+                          where=(("कड़ाही में" if output_language == "hindi" else "Kadhai mein")
+                                 if re.search(r"\b(?:kadhai|kadai|kadhaai)\s+(?:mein|men|me)\b", hlow) else where),
+                          what=what, extra=tuple(extra))
+        if not line and output_language == "hindi":
+            foods = ", ".join(dict.fromkeys(FOODS_HI.get(k, k) for k in keys))
+            line = (f"{foods}: जैसा दादी नीचे बताती हैं।" if foods else "जैसा दादी नीचे बताती हैं, वैसे करें।")
+        elif not line:
+            line = said  # Hinglish: her own words already are Hinglish
+    return Step(number=number, instruction=line, dadi_quote=said if said != line else None,
+                heat=heat, time_hint=time, sensory_cue=(cue[:1].upper() + cue[1:]) if cue else None)
 
 
 # Imperative cooking verbs that end an instruction: "...garam karo", "...daal do", "...ubaalo".
@@ -1209,7 +1292,8 @@ _VERBS_EN = [
     (r"\bchheel|\bpeel", "peel"), (r"\bpees\b|\bpees lo|\bpeeso\b|\bgrind|\bblend", "grind"),
     (r"kaddukas|\bgrate", "grate"), (r"bhigo|\bsoak", "soak"), (r"dhak|\bcover", "cover"),
     (r"nikaa?l|\btake out", "take out"), (r"\btap\b", "tap"), (r"check kar|\bcheck\b", "check"),
-    (r"paroso|parosna|\bserve", "serve"), (r"\bdaa?l(?:o|en|ein|e|kar|akar|\s+(?:do|de|dijiye|kar|ke))\b|\bdaal\b(?!\s+(?:ka|ki|ke)\b)|\badd\b|\bput\b",
+    (r"paroso|parosna|\bserve|garam[ -]garam (?:khaa?na|khao|khilao|khaiye)", "serve"),
+    (r"\bupar se\b(?!\s+dhak)|\bgarnish|\bsaja(?:o|en|ein|a do)?\b", "top with"), (r"\bdaa?l(?:o|en|ein|e|kar|akar|\s+(?:do|de|dijiye|kar|ke))\b|\bdaal\b(?!\s+(?:ka|ki|ke)\b)|\badd\b|\bput\b",
                                             "add"),
 ]
 
@@ -1229,19 +1313,35 @@ def _english_fallback(sentence: str, short: str | None = None) -> str:
     return "Carry on as she says below."
 
 
-def _english_step(sentence: str) -> str | None:
-    """'Batter ko taip taip karen aur 180°C par preheated oven men 25 minute tak bek karen' ->
-    'Tap and bake at 180°C for 25 min.'  Only words read from her sentence: her foods, actions, heat and time."""
+def _verbs(sentence: str) -> list[str]:
+    """Her actions in this sentence, as English verbs, in the order she does them."""
     low = sentence.lower()
     hits = []
     for pattern, verb in _VERBS_EN:
         if (m := re.search(pattern, low)) and verb not in [v for _, v in hits]:
-            if verb == "add" and any(v == "sift" for _, v in hits):
-                continue  # "daal kar ... chhan len": the sifting is the step
+            if verb == "add" and any(v in ("sift", "top with") for _, v in hits):
+                continue  # "daal kar ... chhan len": the sifting is the step; "upar se kaju daal": top with
             hits.append((m.start(), verb))
     verbs = [v for _, v in sorted(hits)]
     if "add" in verbs and len(verbs) > 1:  # "daal kar milaen": add, then mix
         verbs = ["add"] + [v for v in verbs if v != "add"]
+    if not verbs and (keys := food_keys(sentence)) and (
+            re.search(r"\b(?:uske|iske|is ke|us ke)\s+sath\b", low)
+            or any(re.search(rf"\b{re.escape(k)}\s+(?:\w+\s+)?bhi\b", low) for k in keys)):
+        verbs = ["add"]  # "uske sath vanilla bhi": the vanilla goes in too
+    return verbs
+
+
+def _keys_named(sentence: str) -> list[str]:
+    """The foods this step works with (not "nahi daalna" ones; "full cream doodh" is milk)."""
+    return [k for k in food_keys(sentence) if k not in negated(sentence)]
+
+
+def _english_step(sentence: str) -> str | None:
+    """'Batter ko taip taip karen aur 180°C par preheated oven men 25 minute tak bek karen' ->
+    'Tap and bake at 180°C for 25 min.'  Only words read from her sentence: her foods, actions, heat and time."""
+    low = sentence.lower()
+    verbs = _verbs(sentence)
     if not verbs:
         return None
     if "toothpick" in low and "check" not in verbs:  # "agar toothpick bina chipke nikle ... gila ho to 5 min aur"
@@ -1253,9 +1353,7 @@ def _english_step(sentence: str) -> str | None:
         if parts:
             line = "; ".join(parts)
             return line[:1].upper() + line[1:] + "."
-    keys = [k for k in food_keys(sentence) if k not in negated(sentence)]
-    if "full cream" in low:  # "full cream doodh": a kind of milk, not cream
-        keys = [k for k in keys if FOODS[k].split(" (")[0] not in ("cream", "fresh cream")]
+    keys = _keys_named(sentence)
     foods = [FOODS[k].split(" (")[0] for k in keys]
     foods = list(dict.fromkeys(foods))
     what = (", ".join(foods[:-1]) + " and " + foods[-1]) if len(foods) > 1 else (foods[0] if foods else "")
@@ -1265,8 +1363,29 @@ def _english_step(sentence: str) -> str | None:
         what = "the batter"
     elif what:
         what = "the " + what
-    line = " and ".join(verbs[:2])
+    elif re.search(r"\b(?:isko|isse|ise|usko|inko|unko)\b", low):
+        what = "it"  # "ab isko kaddukas kar le": grate it
+    acts = list(verbs[:2])
+    if acts[0] == "stir" and re.search(r"chalaa?te\s+(?:reh|raho|rahe|rahen|rahiye)|lagaa?taa?r", low):
+        acts[0] = "keep stirring"  # "chalate reh": don't stop
+    if acts == ["top with"] and not what:
+        acts = ["top it"]
+    line = " and ".join(acts)
     line = line[:1].upper() + line[1:] + (f" {what}" if what else "")
+    if "grate" in verbs and re.search(r"mot[ie]\s+(?:wali|wale|waali)?\s*(?:side|taraf)", low):
+        line += " on the coarse side"
+    if re.search(r"\bphir se\b", low) and not re.search(r"phir se\s+patla", low):
+        line += " again"  # "phir se bhoon": roast again
+    if verbs[-1] == "serve" and re.search(r"garam[ -]garam|\bgaram\b|\bhot\b", low):
+        line += " hot"
+    if re.search(r"\b(?:kadhai|kadai|kadhaai)\s+(?:mein|men|me)\b", low) and verbs[0] in ("add", "heat"):
+        line += " to the kadhai"
+    if re.search(r"\bmedium\s+aa?n?ch|madhyam", low):
+        line += " on medium heat"
+    elif re.search(r"dh[ie]e?m[ie]?\s+aa?n?ch|halki\s+aa?n?ch|\blow (?:flame|heat)", low):
+        line += " on low heat"
+    elif re.search(r"\btez\s+aa?n?ch|\bhigh (?:flame|heat)|full\s+aa?n?ch", low):
+        line += " on high heat"
     if re.search(r"\bbowl\b", low) and "sift" in verbs:
         line += " into a bowl"
     if re.search(r"cake tin|\btin\b", low) and "add" in verbs:
@@ -1291,9 +1410,11 @@ def _english_step(sentence: str) -> str | None:
     for p, cue in CUES:
         if re.search(p, low) and verbs[-1] not in cue.lower():
             cue = cue[:1].lower() + cue[1:]
-            if re.search(r"\bjab\b", low):  # "jab rang gehra ho jaye tab cheeni daalo": when ..., add
+            if re.search(r"\bjab\b(?!\s+tak\b)", low):  # "jab rang gehra ho jaye tab cheeni daalo": when ..., add
                 return f"When {cue.removeprefix('the ').removeprefix('it ')}, {line[:1].lower() + line[1:]}." \
                     if not cue.startswith(("the ", "it ")) else f"When {cue}, {line[:1].lower() + line[1:]}."
             line += f", until {cue}"
             break
+    if re.search(r"neeche\s+lag|tale?\s+(?:mein|men|me)\s+lag|jal\s+jaa|chipak\s+jaa", low) and "stir" in verbs:
+        line += ", so it doesn't stick to the bottom"
     return line + "."

@@ -126,6 +126,7 @@ if view == 1:
     with tab_up:
         up = st.file_uploader("Upload", label_visibility="collapsed",
                               type=["mp3", "m4a", "mp4", "wav", "flac", "ogg", "opus", "amr", "webm"])
+        st.caption("Voice notes, WhatsApp audio or video. On Android: tap **Files**, then the **Recordings** folder.")
         if up:
             audio, name = up.getvalue(), up.name
     with tab_text:
@@ -143,6 +144,8 @@ if view == 1:
 
     lang = st.segmented_control("She speaks", ["auto", "hindi", "english"], default="auto", key="speaks",
                                 format_func={"auto": "Hinglish", "hindi": "Hindi", "english": "English"}.get) or "auto"
+    st.caption({"auto": "She mixes Hindi and English words, like most of us.", "hindi": "She speaks only Hindi.",
+                "english": "She speaks English."}[lang] + " This only helps us hear her right.")
     if st.button("🎧 Listen", type="primary", disabled=audio is None and not settings.mock,
                  use_container_width=True):
         with st.status("Listening...", expanded=True) as status:
@@ -166,6 +169,7 @@ elif view == 2:
                                     key="out_lang_pick",
                                     format_func={"english": "English", "hinglish": "Hinglish", "hindi": "हिंदी"}.get
                                     ) or ss.out_lang
+    st.caption(render.LANG_HINT[out_lang])
     if settings.local and len(ss.transcript.split()) > 600:
         st.caption("ℹ️ Long note: the laptop model reads only the cooking parts.")
     if out_lang == "hindi" and settings.local and any(x in settings.ollama_model for x in (":0.6b", ":1.7b", ":4b")):

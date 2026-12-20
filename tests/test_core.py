@@ -854,7 +854,9 @@ def test_english_draft_steps_read_from_her_words():
     chai = kitchen.draft(kitchen.punctuate(to_roman("जब रंग गहरा हो जाए तब चीनी डालो।")), "english")
     assert chai.steps[0].instruction.startswith("When the colour turns")
     hinglish = kitchen.draft(kitchen.punctuate(to_roman(raw)), "hinglish")
-    assert hinglish.steps[0].instruction.startswith("Pehle maida")  # Hinglish keeps her words
+    # Hinglish: a clean instruction in Roman letters, her own words kept right under it
+    assert hinglish.steps[0].instruction == "Maida, baking powder aur baking soda chhaan lo."
+    assert hinglish.steps[0].dadi_quote.startswith("Pehle maida")
 
 
 def test_every_english_draft_step_is_in_english():
@@ -920,3 +922,58 @@ def test_no_sentence_of_hers_is_dropped(name):
     assert any("wet, bake 5 min more" in x for x in lines)
     assert any("preheated oven" in x and "180°C" in x for x in lines)
     assert lines[-1] == "It's ready."                                   # "aapka cake taiyar ho jayega"
+
+
+# ---- v26: what the screen recording showed --------------------------------------------------
+GAJAR = (Path(__file__).parent.parent / "samples" / "gajar_halwa_transcript.txt").read_text(encoding="utf-8")
+
+
+def test_hinglish_and_hindi_really_differ():
+    """Recipe in Hinglish = Hindi in English letters; हिंदी = Hindi in Hindi letters. Not her raw sentences."""
+    from andaaz.translit import has_devanagari
+    en, hg, hi = (kitchen.draft(GAJAR, x) for x in ("english", "hinglish", "hindi"))
+    assert en.steps[0].instruction == "Wash and peel the carrots."
+    assert hg.steps[0].instruction == "Gajar dho lo aur chheel lo."
+    assert hi.steps[0].instruction == "गाजर धो लें और छील लें।"
+    assert all(not has_devanagari(s.instruction) for s in hg.steps)
+    assert all(not has_devanagari(s.sensory_cue or "x") for s in hg.steps)       # Hinglish 'ready when' too
+    assert all(has_devanagari(s.instruction) for s in hi.steps)
+    assert all(has_devanagari(i.name) for i in hi.ingredients) and "गाजर" in {i.name for i in hi.ingredients}
+    assert has_devanagari(hi.title) and "Add" not in " ".join(s.instruction for s in hi.steps)
+    assert all(s.dadi_quote for s in hg.steps[:-1])                               # her words stay under each step
+
+
+def test_full_cream_doodh_is_milk_not_cream():
+    for lang in ("english", "hinglish", "hindi"):
+        r = kitchen.draft(GAJAR, lang)
+        assert not any("cream" in i.name.lower() or "क्रीम" in i.name for i in r.ingredients)
+        assert not any("cream" in s.instruction.lower() for s in r.steps)
+    assert kitchen.food_keys("ek litre full cream doodh") == ["doodh"]
+    assert "cream" in kitchen.food_keys("thodi si cream daal do")
+
+
+def test_every_draft_step_is_something_to_do():
+    """'Lal wali Delhi gajar, sardi mein hi milti hai' is a tip, not a step: it joins the step before it."""
+    r = kitchen.draft(GAJAR, "english")
+    lines = [s.instruction for s in r.steps]
+    assert not any("as she says below" in x for x in lines), lines
+    assert "Lal wali Delhi gajar" in r.steps[0].dadi_quote
+    assert lines[1] == "Grate it on the coarse side."                              # no food named, still a step
+    assert lines[3].startswith("Add and roast the carrots on medium heat for 10-15 min, until")   # "jab tak" = until
+    stir = next(s for s in r.steps if s.instruction.startswith("Keep stirring"))
+    assert "doesn't stick" in stir.instruction and stir.sensory_cue == "The liquid has dried up"
+    assert "Roast again." in lines and "Top with the cashews, almonds and raisins." in lines
+    assert lines[-1] == "Serve hot."
+    said = " ".join(s.dadi_quote or s.instruction for s in r.steps)
+    for sentence in re.split(r"(?<=[.!?])\s+", GAJAR.strip()):                    # nothing she said is lost
+        assert sentence[:25] in said, sentence
+
+
+def test_card_hides_unknown_servings_and_stacks_amounts():
+    from andaaz.render import LANG_HINT, card_html, to_whatsapp
+    r = kitchen.draft(GAJAR, "english")
+    html = card_html(r)
+    assert "Serves ask her" not in html and "Serves ask her" not in to_whatsapp(r)
+    assert "1-2 tbsp" in html and "<br>+ 3 to 4½ tbsp" in html                    # one amount per line
+    assert "she spoke Hinglish" in html
+    assert "English letters" in LANG_HINT["hinglish"] and "Hindi letters" in LANG_HINT["hindi"]

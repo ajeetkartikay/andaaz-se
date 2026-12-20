@@ -154,3 +154,4 @@ button p { white-space: pre-line; line-height: 1.15; }
 /* empty state */
 .empty { text-align:center; color:#a88b79; padding: 3rem 0; font-size: 1rem; line-height: 2; }
 .empty::first-line { font-size: 2.2rem; }
+[data-testid="stFileUploaderDropzoneInstructions"] { display:none !important; }  /* our own one-line hint sits below */

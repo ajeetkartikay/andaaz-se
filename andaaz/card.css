@@ -51,3 +51,4 @@ mark.dheat { border-color:#e79a80; }
 .decoder .dkind { font-size:.7rem; color:#9a7b69; text-transform:uppercase; letter-spacing:.04em; white-space:nowrap; }
 .draft-note { display:inline-block; font-size:.8rem; color:#7a5a48; background:#f6ece2; border-radius:999px;
   padding:.25rem .75rem; margin:.1rem 0 .2rem; }
+.ing .q .metric { display:inline; font-weight:400; color:#9a7b6a; font-size:.85em; white-space:nowrap; }

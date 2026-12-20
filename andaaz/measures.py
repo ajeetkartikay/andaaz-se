@@ -246,7 +246,9 @@ def scale(quantity: str, metric: str, lo: float, hi: float) -> tuple[str, str]:
     q_lo, q_hi = a * lo, b * hi
     if unit.split()[0] in _UNITS_PLURAL and q_hi > 1:
         unit = _UNITS_PLURAL[unit.split()[0]] + unit[len(unit.split()[0]):]
-    qty = f"{_frac(q_lo)}-{_frac(q_hi)} {unit}" if q_lo != q_hi else f"{_frac(q_lo)} {unit}"
+    # "3-4 1/2 tbsp" reads like 3 and 4.5 or 3-4 and a half: say "3 to 4 1/2 tbsp"
+    dash = " to " if " " in _frac(q_lo) + _frac(q_hi) else "-"
+    qty = f"{_frac(q_lo)}{dash}{_frac(q_hi)} {unit}" if q_lo != q_hi else f"{_frac(q_lo)} {unit}"
     mm = re.match(r"^~(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?\s*(\S+)$", metric or "")
     if mm:
         ma, mb = float(mm.group(1)), float(mm.group(2) or mm.group(1))
