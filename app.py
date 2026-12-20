@@ -113,8 +113,8 @@ def load_sample() -> None:
 if view == 1:
     st.markdown(
         '<div class="welcome"><div class="big-emoji">🍲</div>'
-        "<h2>Home cooks don't measure.<br>They just know.</h2>"
-        "<p>Record anyone cooking. Get a recipe.</p></div>", unsafe_allow_html=True)
+        "<h2>Ghar ki rasoi ka andaaz.<br>Ab sabke liye.</h2>"
+        "<p>Record anyone in the family cooking. Get a recipe.</p></div>", unsafe_allow_html=True)
     st.button("🥕  Try a sample: gajar ka halwa  ›", key="tile_sample", on_click=load_sample, use_container_width=True)
 
     tab_rec, tab_up, tab_text = st.tabs(["🎙️ Record", "📁 Upload", "⌨️ Type"])

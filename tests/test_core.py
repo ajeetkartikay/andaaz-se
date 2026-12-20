@@ -1134,7 +1134,7 @@ def test_nobody_is_assumed_to_be_dadi():
     llm = kitchen.draft(GAJAR, "english").model_copy(update={"title": "Dadi's Gajar ka Halwa"})
     assert kitchen.clean(llm, GAJAR, "english", strict=False).title == "Gajar ka Halwa"
     app = (Path(__file__).parent.parent / "app.py").read_text(encoding="utf-8")
-    assert "Dadi doesn't measure" not in app and "Call dadi" not in app and "Try a sample" in app
+    assert "Dadi doesn't measure" not in app and "Ghar ki rasoi ka andaaz" in app and "Call dadi" not in app and "Try a sample" in app
 
 
 def test_app_py_compiles():
