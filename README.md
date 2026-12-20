@@ -7,23 +7,26 @@
 ![Strands Agents](https://img.shields.io/badge/agent-Strands%20Agents-ff9900)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
-**Dadi doesn't measure. She just knows. Record her cooking, and get a recipe anyone can follow.**
+**Boli se, Recipe tak.** Ghar ki rasoi ka andaaz, ab sabke liye: record anyone in the family cooking, and get a
+recipe anyone can follow.
 
 **🔗 Live demo: https://3.237.61.254.sslip.io** (runs on AWS: EC2 + Transcribe + Polly + DynamoDB + S3 + Bedrock,
-deployed with one CloudFormation template. Our new AWS account is still in verification with a small daily Bedrock
+deployed with one CloudFormation template. Open it on a phone: it's built like an app. Our new AWS account is still in verification with a small daily Bedrock
 quota: when it runs out, the app gives a clearly labelled **kitchen-table draft** in seconds instead of an error.)
 
-Every winter or any festival, someone's grandmother makes gajar ka halwa the way she always has: "thoda sa ghee",
+Every winter or any festival, someone in the family (a mother, a nani, a dadi, a chacha) makes gajar ka halwa the way they always have: "thoda sa ghee",
 "ek mutthi kaju", "jab tak ghee kinare chhod de". None of it is written down. When a grandchild in a
 hostel or a new city tries to make it on their first winter away from home, they can't.
 
-Andaaz Se turns a voice note of her cooking, in Hindi, Hinglish or English, into a clear recipe that keeps
-her voice: real quantities for her "andaaz", the cues that tell you when it's ready, and the questions to
-ask her before you cook. **The numbers come from a kitchen table, not from the AI.**
+Andaaz Se turns a voice note of their cooking, in Hindi, Hinglish or English, into a clear recipe that keeps
+the cook's voice: real quantities for their "andaaz", the cues that tell you when it's ready, and the questions to
+ask the cook before you start. **The numbers come from a kitchen table, not from the AI.**
 
 Built for **AWS Winter Hacks 2026** on **Strands Agents** (AWS's open-source agent SDK).
 
-![The Andaaz decoder: her words, with every vague amount, flame, time and "ready when" cue made measurable](docs/images/decoder.png)
+![Andaaz Se on a phone: home, the Ingredients tab, the Steps tab with read-aloud, and dark mode](docs/images/app-screens.png)
+
+![The Andaaz decoder: the cook's words, with every vague amount, flame, time and "ready when" cue made measurable](docs/images/decoder.png)
 
 ## Try it in two minutes
 
@@ -38,43 +41,46 @@ the **Paste text** tab, or record your own.
 
 ## One voice note, start to finish
 
-1. **Record or upload** a voice note (WhatsApp voice notes work).
+1. **Record, upload or type** a voice note (WhatsApp voice notes work, .opus included, from a phone too).
 2. **Speech to text**: Amazon Transcribe (AWS mode) or Whisper on the laptop (local mode). Hindi written in
    Devanagari is converted to Roman Hinglish, the way families type it.
 3. **Check what we heard**: fix any word the machine got wrong (Hinglish is hard, so you stay in control).
 4. **The Andaaz Se agent** (Strands Agents) writes the recipe:
    - every vague amount is converted by a **tool** (`estimate_quantity`) backed by a kitchen table, not guessed
-     by the model, and shown with an **estimate** badge next to what she actually said
-   - steps with flame level, time, and **"Ready when"** cues in her own words
-5. **The kitchen check** (`andaaz/kitchen.py`) reads her words again and checks the recipe against them
+     by the model, and shown with an **estimate** badge next to what the cook actually said
+   - steps with flame level, time, and **"Ready when"** cues in the cook's own words
+5. **The kitchen check** (`andaaz/kitchen.py`) reads the cook's words again and checks the recipe against them
    (see the design rules below).
-6. **🔍 Andaaz decoder**: her own words, with every "thoda sa", flame, time and "jab tak…" highlighted and
+6. **🔍 Andaaz decoder**: the cook's own words, with every "thoda sa", flame, time and "jab tak…" highlighted and
    made measurable, so you can see exactly where each number came from.
-7. **Ask dadi before you cook**: the questions only she can answer ("ghee 'thoda sa' matlab kitna?").
-   Type her answers and the recipe updates, replacing estimates with her real amounts.
-8. **Cook mode**: one big step at a time, an ingredient checklist, and **Read it aloud** (Amazon Polly or
-   the browser's voice) so you never touch the phone with ghee-covered hands.
-9. **English, Hinglish or हिंदी**, then a printable recipe card, Markdown, or **share on WhatsApp**.
-10. **📚 Family cookbook**: save the recipe and get a link the whole family can open, cook from, and ask dadi
-    again. On AWS it lives in Amazon DynamoDB; on a laptop, in a local folder. Audio is never kept.
+7. **Ask the cook**: up to 3 questions only the cook can answer ("ghee 'thoda sa' matlab kitna?"), the same
+   in every language. Type the answers and the recipe updates, replacing estimates with real amounts.
+8. **Ingredients tab and Steps tab**: every step on one page, each with its amount, and **🔊 Read all steps
+   aloud** one after another (Amazon Polly's Kajal voice, or the browser's voice), with amounts spoken the way
+   people say them ("lagbhag", "dedh"), so you never touch the phone with ghee-covered hands. The cook's own
+   words under each step are one toggle away.
+9. **English, Hinglish or हिंदी**, then a **PDF** recipe card, notes, or **share on WhatsApp**. And a
+   **🌙 dark mode** for the kitchen at night.
+10. **📚 Family cookbook**: save the recipe (once: saving again never makes a duplicate) and get a link the whole
+    family can open and cook from. On AWS it lives in Amazon DynamoDB; on a laptop, in a local folder. Audio is never kept.
 
 ## Design rules: the numbers aren't the AI's
 
 An AI that invents "1/2 cup of ghee" is worse than no recipe. So the model writes the words, and code decides
 the facts. Every rule below is enforced in code and covered by tests (`tests/test_core.py`):
 
-1. **Amounts come from the kitchen table** (`andaaz/measures.py`): her phrase × the ingredient type → an
+1. **Amounts come from the kitchen table** (`andaaz/measures.py`): the cook's phrase × the ingredient type → an
    estimate, a metric value, a confidence and a note. "Thoda sa" is ⅛ tsp of elaichi but 1–2 tbsp of ghee.
    Counts multiply: "do katori" is 1½ cups.
 2. **Amounts belong to the right food**, by Hindi word order: "ek katori, suji" (before the food) and
    "ghee daal, do bade chammach" (after it), including lists ("ek mutthi kaju badam kishmish").
-3. **Every estimate is labelled**, with her own words next to it.
+3. **Every estimate is labelled**, with the cook's own words next to it.
 4. **Exact stays exact**: "ek kilo gajar" is 1 kg, not an estimate.
-5. **Spoons, bowls and kadhai are never ingredients**, and foods she never said are removed from the steps
-   ("add a little salt" when she didn't say salt). "Bina tel ke" means *without* oil.
-6. **Her heat, time and "ready when" words win** over the model's: "dheemi aanch" is low, "das pandrah minute"
+5. **Spoons, bowls and kadhai are never ingredients**, and foods the cook never said are removed from the steps
+   ("add a little salt" when the cook didn't say salt). "Bina tel ke" means *without* oil.
+6. **The cook's heat, time and "ready when" words win** over the model's: "dheemi aanch" is low, "das pandrah minute"
    is 10–15 min, "jab tak ghee kinare chhod de" is the done cue.
-7. **The title names her dish**, never an example the model copied.
+7. **The title names the cook's dish**, never an example the model copied.
 8. **Nothing is invented**: the check only corrects, grounds and trims.
 
 In local mode, where the model is small, the check is stricter (step order, invented steps and tips too).
@@ -93,25 +99,25 @@ flowchart LR
     E <--> F[Amazon Bedrock<br/>Claude Sonnet 4.6 → Nova 2 Lite]
     E -. local mode .-> F2[Ollama<br/>qwen3 on the laptop]
     E <--> G[[Tool: estimate_quantity<br/>kitchen table]]
-    E --> K{{Kitchen check<br/>recipe vs her words}}
+    E --> K{{Kitchen check<br/>recipe vs the cook's words}}
     G -.-> K
     K --> H[Structured Recipe<br/>Pydantic]
-    H --> I[Ask-dadi loop] --> E
-    H --> J[Recipe card · Andaaz decoder · Cook mode · WhatsApp]
+    H --> I[Ask-the-cook loop] --> E
+    H --> J[Ingredients · Steps · Andaaz decoder · PDF · WhatsApp]
     H --> M[(Amazon DynamoDB<br/>family cookbook + share link)]
-    J --> L[Amazon Polly<br/>read step aloud]
+    J --> L[Amazon Polly<br/>read all steps aloud]
 ```
 
 | AWS piece | Why |
 | --- | --- |
-| **Amazon Transcribe** | Batch speech-to-text with **multi-language identification** (`hi-IN` + `en-IN` in the same sentence, i.e. Hinglish) and speaker labels (dadi vs. the grandchild asking "kitna?"). |
+| **Amazon Transcribe** | Batch speech-to-text with **multi-language identification** (`hi-IN` + `en-IN` in the same sentence, i.e. Hinglish) and speaker labels (the cook vs. whoever is asking "kitna?"). |
 | **Amazon S3** | Holds the voice note and Transcribe's output. |
 | **Strands Agents** (open source) | The agent loop: model + tool use + structured output into a typed `Recipe`. |
 | **Amazon Bedrock** | Runs the model. Tries Claude Sonnet 4.6 and falls back to Amazon Nova 2 Lite if an account hasn't enabled Claude yet. |
-| **Amazon Polly** | Reads steps aloud in Cook mode, and generates a Hindi test voice note. |
-| **CloudFormation, EC2, CloudFront** | One-click deploy with an HTTPS link; the server uses an IAM role (no keys) and only CloudFront can reach it. |
+| **Amazon Polly** | Reads all the steps aloud (Kajal, neural, Indian English and Hindi), and generates a Hindi test voice note. |
+| **CloudFormation, EC2** | One-click deploy; the server uses an IAM role (no keys). The live demo serves HTTPS from EC2 with Caddy; the template also sets up CloudFront, which our new account is still waiting on AWS to enable. |
 | **S3 lifecycle** | Family voice notes are private and auto-deleted after 7 days. |
-| **Amazon DynamoDB** | The family cookbook: each saved recipe (and her transcript, for the decoder) behind an unguessable share link. On-demand billing, encrypted, point-in-time recovery. The app's IAM role can only get, put and scan this one table. |
+| **Amazon DynamoDB** | The family cookbook: each saved recipe (and the transcript, for the decoder) behind an unguessable share link. On-demand billing, encrypted, point-in-time recovery. The app's IAM role can only get, put and scan this one table. |
 
 ### The hard part: "thoda sa"
 
@@ -121,9 +127,9 @@ comes with a gesture the microphone can't capture.* Our approach:
 - **Don't let the model invent numbers.** `andaaz/measures.py` maps phrases (`thoda sa`, `chutki`, `ek mutthi`,
   `katori`, `swaad anusaar`, `do-teen`…) and ingredient types (spice, fat, sweetener, liquid, nuts…) to an
   estimate, a metric value, a confidence and a note. "Thoda sa" means ½ tsp of elaichi but 1–2 tbsp of ghee.
-- **Always show it's an estimate**, next to her original words.
-- **Close the gap with the human who knows**: the agent asks the questions only she can answer, and the
-  second pass replaces estimates with her real amounts.
+- **Always show it's an estimate**, next to the cook's original words.
+- **Close the gap with the human who knows**: the agent asks the questions only the cook can answer, and the
+  second pass replaces estimates with real amounts.
 
 ## Run it
 
@@ -154,14 +160,19 @@ Tests: `pip install -r requirements-dev.txt && pytest`
 ## Project layout
 
 ```
-app.py                  Streamlit app (3 steps: voice note → check → recipe)
+app.py                  Streamlit app, built like a phone app (voice note → check → recipe, cookbook, dark mode)
 andaaz/transcribe.py    S3 upload + Amazon Transcribe job
 andaaz/agent.py         Strands agent, estimate_quantity tool, Bedrock or Ollama model, refine loop
 andaaz/measures.py      The "andaaz" table: vague phrase × ingredient type → estimate
 andaaz/schema.py        Recipe / Ingredient / Step / Question (structured output)
-andaaz/render.py        Recipe card HTML, Markdown + WhatsApp export
-andaaz/speak.py         Amazon Polly read-aloud for Cook mode
-andaaz/kitchen.py       The kitchen check: glossary, amounts by Hindi word order, recipe vs her words, decoder
+andaaz/render.py        Recipe card HTML (header, ingredients, steps), Markdown + WhatsApp export
+andaaz/speak.py         Amazon Polly read-aloud, with amounts spoken the way people say them
+andaaz/audio.py         Reads any voice note (WhatsApp .opus, .m4a, .mp4…) and converts it for speech-to-text
+andaaz/draft_lang.py    The no-AI draft in Hinglish (Roman) or Hindi (Devanagari)
+andaaz/pdf.py           PDF recipe card with Hindi fonts
+andaaz/share.py         WhatsApp and copy-link sharing
+andaaz/app.css, dark.css  The phone-app look, and dark mode
+andaaz/kitchen.py       The kitchen check: glossary, amounts by Hindi word order, recipe vs the cook's words, decoder
 andaaz/cookbook.py      Family cookbook: DynamoDB (AWS) or a local folder, share links
 andaaz/translit.py      Devanagari → Roman Hinglish for Whisper output
 samples/                Four transcripts to try: gajar ka halwa, masala chai, til ke laddoo, sarson ka saag
@@ -174,7 +185,7 @@ docs/                   AWS setup guide, demo script
 
 ## Tests
 
-64 tests run on every push in about 3 seconds ([GitHub Actions](.github/workflows/tests.yml)). Many come from
+100 tests run on every push in about 6 seconds ([GitHub Actions](.github/workflows/tests.yml)). Many come from
 real failures:
 - the exact recipe a 1.7B model wrote for gajar ka halwa, and a real Whisper transcript with commas inside amounts;
 - **a real family voice note** (an eggless cake, from a teammate's mother) as Amazon Transcribe heard it: an English
@@ -189,16 +200,16 @@ pytest -q
 
 ## Rough edges (honest)
 
-- **Estimates are estimates.** The kitchen table is a careful starting point, not her hand. That is why every
+- **Estimates are estimates.** The kitchen table is a careful starting point, not the cook's hand. That is why every
   estimate is labelled and the app asks her.
 - **Small local models** (qwen3:1.7b on a 4 GB GPU) write plainer sentences and can't write Devanagari well;
   use English or Hinglish output there, or Bedrock.
 - **Speech to text** still mishears some Hinglish words, so the transcript is always shown for checking first.
   Amazon Transcribe writes Hindi in Devanagari and English kitchen words in Hindi letters; we convert both to the
   Roman Hinglish a family types on WhatsApp ("चाय पत्ती" → "chai patti", "ओवन" → "oven", "11/2" → "1 1/2").
-- **Without the AI** (Bedrock's daily limit on a new account), the kitchen-table draft keeps her sentences as
-  steps; in English mode each step gets a short English line built from her own words, with her words quoted below.
-- **One cook per recording** works best. A grandchild asking "kitna?" is handled; a busy family kitchen isn't yet.
+- **Without the AI** (Bedrock's daily limit on a new account), the kitchen-table draft keeps the cook's sentences as
+  steps; in English mode each step gets a short English line built from the cook's own words, with them quoted below.
+- **One cook per recording** works best. Someone asking "kitna?" is handled; a busy family kitchen isn't yet.
 - No user accounts yet: a cookbook link is private only because it is unguessable. Anyone with the link can open it.
 
 ## What's next
@@ -206,6 +217,9 @@ pytest -q
 - Line up video with the audio so a gesture ("itna") can be read from the frame.
 - Family accounts (Amazon Cognito), so a cookbook is private to one family instead of link-based.
 - Custom Transcribe vocabulary for kitchen words (kaddukas, tadka, mawa) to cut transcription errors further.
+- Edit or delete a saved recipe, search and dish photos in the cookbook.
+- Install to the home screen (PWA) and work offline in the kitchen.
+- A proper domain behind CloudFront, plus usage limits and alerts so one busy day can't use up the Bedrock quota.
 
 ## License
 

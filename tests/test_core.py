@@ -1260,3 +1260,11 @@ def test_full_logo_in_readme_and_the_gradient_card_on_home():
     assert "LOCKUP_SVG" not in app and '<div class="welcome">' in app  # the home card stays the warm gradient one
     assert "docs/images/andaaz-se-logo.png" in (root / "README.md").read_text(encoding="utf-8")
     assert (root / "docs" / "images" / "andaaz-se-logo.png").read_bytes()[:4] == b"\x89PNG"
+
+
+def test_readme_is_up_to_date():
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    md = (root / "README.md").read_text(encoding="utf-8")
+    assert "Boli se, Recipe tak" in md and "Cook mode" not in md and "Ask dadi" not in md
+    assert "docs/images/app-screens.png" in md and (root / "docs" / "images" / "app-screens.png").exists()
