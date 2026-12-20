@@ -169,3 +169,13 @@ button p { white-space: pre-line; line-height: 1.15; }
 .empty { text-align:center; color:#a88b79; padding: 3rem 0; font-size: 1rem; line-height: 2; }
 .empty::first-line { font-size: 2.2rem; }
 [data-testid="stFileUploaderDropzoneInstructions"] { display:none !important; }  /* our own one-line hint sits below */
+
+/* the Listen button stays in view just above the tab bar: no scrolling to find it on a phone */
+.st-key-listen { position: sticky; bottom: 72px; z-index: 50; }
+.st-key-listen button { box-shadow: 0 8px 22px rgba(184,67,47,.35) !important; }
+@media (max-width: 600px) {  /* a shorter welcome card, so the recorder and Listen fit on the first screen */
+  .welcome { padding: .85rem 1rem .8rem; border-radius: 20px; }
+  .welcome h2 { font-size: 1.18rem; }
+  .welcome p { font-size: .84rem; }
+  .welcome .big-emoji { font-size: 3.8rem; }
+}

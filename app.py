@@ -151,7 +151,7 @@ if view == 1:
     st.caption({"auto": "She mixes Hindi and English words, like most of us.", "hindi": "She speaks only Hindi.",
                 "english": "She speaks English."}[lang] + " This only helps us hear her right.")
     if st.button("🎧 Listen", type="primary", disabled=audio is None and not settings.mock,
-                 use_container_width=True):
+                 use_container_width=True, key="listen"):
         with st.status("Listening...", expanded=True) as status:
             try:
                 res = transcribe_fn(audio or b"", name or "sample.wav", lang, on_status=status.write)
