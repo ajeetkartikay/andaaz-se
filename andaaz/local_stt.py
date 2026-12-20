@@ -127,4 +127,5 @@ def transcribe_local(audio_bytes: bytes, filename: str, language: str = "auto",
     from .translit import has_devanagari, to_roman
     if has_devanagari(text, share=0.02):  # the kitchen table and the family read Roman Hinglish
         text, lang_note = to_roman(text), lang_note + ", written in Roman letters"
-    return {"text": text, "language": lang_note, "job": "local"}
+    from .kitchen import punctuate
+    return {"text": punctuate(text), "language": lang_note, "job": "local"}

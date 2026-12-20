@@ -527,10 +527,10 @@ def test_devanagari_whisper_output_is_romanised_and_grounded():
     hi = "थोड़ा सा घी गरम करो, फिर एक कटोरी सूजी डालो, सुनहरा होने तक भूनो। चुटकी भर इलायची, दस पंद्रह मिनट।"
     roman = to_roman(hi)
     assert has_devanagari(hi) and not has_devanagari(roman)
-    assert roman.startswith("thoda sa ghi garam karo") and "ek katori suji" in roman and "sunahra" in roman
+    assert roman.startswith("thoda sa ghee garam karo") and "ek katori suji" in roman and "sunahra" in roman
     am = kitchen.ingredient_amounts(roman)
-    assert am["ghi"][0].phrase == "thoda sa" and am["suji"][0].phrase == "ek katori"
-    assert am["ilaychi"][0].quantity.startswith("1/8 tsp")
+    assert am["ghee"][0].phrase == "thoda sa" and am["suji"][0].phrase == "ek katori"
+    assert am["elaichi"][0].quantity.startswith("1/8 tsp")
     assert kitchen.spoken_time(roman) == "10-15 min"
     assert any(s.kind == "cue" and "golden" in s.label for s in kitchen.decode(roman))
 
@@ -671,7 +671,7 @@ def test_whisper_hallucinations_dropped(monkeypatch):
     monkeypatch.setattr(local_stt, "_model", lambda size, device="cpu": W())
     monkeypatch.setattr(local_stt, "decode_audio", lambda b: b)
     out = local_stt.transcribe_local(b"x", "a.mp3")["text"]
-    assert out == "ek katori suji daalo thoda sa ghi dalo"
+    assert out == "ek katori suji daalo thoda sa ghee daalo"
 
 
 def test_long_note_is_focused_for_small_models():
@@ -731,3 +731,28 @@ def test_dry_foods_in_grams_and_not_cooking():
     assert am["maida"][0].quantity.startswith("1 cup (~120 g)")
     r = kitchen.draft("Haan beta, kal cricket match dekhne chalenge, tum kab aa rahe ho?")
     assert r.title == "No recipe found" and not r.steps and r.questions_for_cook
+
+
+def test_transcribe_devanagari_note_becomes_steps():
+    """Amazon Transcribe (hi-IN) writes Hindi in Devanagari, with no commas: the real live-site note."""
+    from andaaz.translit import to_roman
+    t = ("पहले एक गिलास दूध गरम करो उसमें दो चम्मच चाय पत्ती डालो थोड़ा सा अदरक कूट के डालो "
+         "जब रंग गहरा हो जाए तब चीनी डालो 5 मिनट उबालो।")
+    text = kitchen.punctuate(to_roman(t))
+    assert "chai patti" in text and "glass" in text and "।" not in text
+    am = kitchen.ingredient_amounts(text)
+    assert am["chai patti"][0].quantity.startswith("2 tsp") and len(am["doodh"]) == 1
+    r = kitchen.draft(text)
+    assert r.title == "Chai" and len(r.steps) == 5 and r.steps[-1].time_hint == "5 min"
+    assert r.steps[3].instruction.startswith("Jab rang")
+
+
+def test_punctuate_only_long_cooking_lines():
+    assert kitchen.punctuate("Ghee garam karo phir suji daalo.") == "Ghee garam karo phir suji daalo."
+    chat = "Haan beta kal cricket match dekhne chalenge tum kab aa rahe ho ghar pe sab theek hai"
+    assert kitchen.punctuate(chat) == chat
+    out = kitchen.punctuate("Pehle kadhai mein do chammach ghee garam karo phir suji daalo aur dheemi aanch "
+                            "pe bhuno jab tak khushboo na aaye phir doodh daalo aur chalate raho")
+    assert out.count(".") == 2 and "bhuno jab tak khushboo na aaye." in out
+    assert "phir se chalao" in kitchen.punctuate("thoda sa namak daalo aur phir se chalao jab tak gaadha na "
+                                                 "ho jaye phir gas band kar do aur garam paroso")

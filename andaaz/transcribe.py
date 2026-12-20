@@ -119,4 +119,9 @@ def transcribe_audio(audio_bytes: bytes, filename: str, language: str = "auto",
         raise RuntimeError("We couldn't hear any words in this recording. Try again closer to the speaker, "
                            "with less background noise (exhaust fan, pressure cooker).")
     langs = [c["LanguageCode"] for c in job_info.get("LanguageCodes", [])] or [job_info.get("LanguageCode") or code or "auto"]
-    return {"text": text, "language": " + ".join(langs), "job": job}
+    note = " + ".join(langs)
+    from .translit import has_devanagari, to_roman
+    from .kitchen import punctuate
+    if has_devanagari(text, share=0.02):  # Transcribe writes Hindi in Devanagari; the kitchen tables read Roman
+        text, note = to_roman(text), note + ", written in Roman letters"
+    return {"text": punctuate(text), "language": note, "job": job}

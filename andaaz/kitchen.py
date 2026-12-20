@@ -1075,3 +1075,38 @@ def draft(transcript: str, output_language: str = "english") -> Recipe:
     r = clean(r, transcript, output_language, strict=False)
     r.questions_for_cook = _questions(r)
     return r
+
+
+# Imperative cooking verbs that end an instruction: "...garam karo", "...daal do", "...ubaalo".
+_ENDS = re.compile(
+    r"\b((?:daa?lo|daa?l\s+do|daa?l\s+de|daa?l\s+dijiye|karo|kar\s+lo|kar\s+do|kar\s+dijiye|kar\s+lijiye|"
+    r"ubaa?lo|ubaal\s+lo|milao|mila\s+do|mila\s+lo|bhuno|bhoon\s+lo|bhun\s+lo|pakao|paka\s+lo|chalao|chala\s+do|"
+    r"rakho|rakh\s+do|rakh\s+de|nikalo|nikaal\s+lo|chhaa?no|chhaan\s+lo|dhako|dhak\s+do|dhak\s+de|kaato|kaat\s+lo|"
+    r"bhigo\s+do|bhigo\s+ke\s+rakho|ghisso|kaddukas\s+karo|pees\s+lo|bana\s+lo|bel\s+lo|tal\s+lo|sek\s+lo|"
+    r"banao|bana\s+do|utaar\s+lo|utaaro|parosna|paroso|serve\s+karo|add\s+karo|stir\s+karo))"
+    r"(?=\s+(?!(?:aur|ya|tab|to|ki|ke|ka|hai|hain|na|tak)\b)(?!jab\s+tak\b)\w)", re.I)
+
+
+# "...na aaye phir doodh daalo": 'phir' / 'uske baad' starts a new instruction ('phir se' = again).
+_THEN = re.compile(r"(?<=\w)(?=\s+(?:phir|fir|uske\s+baa?d|iske\s+baa?d)\b(?!\s+se\b))", re.I)
+
+
+def punctuate(text: str, min_words: int = 14) -> str:
+    """Voice transcripts often come without full stops: one 60-word line for five steps.
+
+    Long unpunctuated sentences get a full stop after each cooking instruction, so every action
+    becomes its own step and amounts stay with the food in the same instruction. Her words are kept.
+    """
+    out = []
+    for line in text.split("\n"):
+        parts = re.split(r"(?<=[.!?।])\s+", line)
+        fixed = []
+        for p in parts:
+            if len(p.split()) >= min_words:
+                p = _ENDS.sub(r"\1.", p)
+                p = _THEN.sub(".", p)
+                p = re.sub(r"\.(\s+)(\w)", lambda m: "." + m.group(1) + m.group(2).upper(), p)
+            fixed.append(p)
+        new = " ".join(fixed)
+        out.append(new[:1].upper() + new[1:] if new != line else line)
+    return "\n".join(out)

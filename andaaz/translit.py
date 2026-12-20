@@ -72,7 +72,24 @@ def _word(w: str) -> str:
     return "".join(u[0] + (u[1] or "") + "".join(u[3:]) for u in units)
 
 
+# Letter-by-letter spellings people don't type -> the WhatsApp Hinglish spelling the kitchen tables use.
+COMMON = {
+    "chay": "chai", "gilas": "glass", "minat": "minute", "minit": "minute", "minut": "minute",
+    "pahle": "pehle", "dudh": "doodh", "adarak": "adrak", "chini": "cheeni", "ghi": "ghee", "pani": "paani",
+    "jira": "jeera", "sunf": "saunf", "ilayachi": "elaichi", "ilaychi": "elaichi", "lahsun": "lehsun",
+    "pyaj": "pyaaz", "pyaz": "pyaaz", "dhaniya": "dhaniya", "suji": "suji", "sooji": "suji",
+    "dalo": "daalo", "dal do": "daal do", "ubalo": "ubaalo", "usmen": "usme", "jae": "jaye", "jaega": "jayega",
+    "anch": "aanch", "dhimi": "dheemi", "tej": "tez", "chammch": "chammach", "chutaki": "chutki",
+    "katori": "katori", "kadahi": "kadhai", "kadhai": "kadhai", "garm": "garam",
+}
+
+
+def _common(w: str) -> str:
+    return COMMON.get(w, w)
+
+
 def to_roman(text: str) -> str:
     """Convert the Devanagari words in text; leave English and Roman words as they are."""
-    out = re.sub(r"[\u0900-\u097f]+", lambda m: _word(m.group(0)), text)
+    out = re.sub(r"[\u0900-\u0963\u0966-\u097f]+", lambda m: _common(_word(m.group(0))), text)
+    out = out.replace("।", ".").replace("॥", ".")
     return re.sub(r"\s+([.,!?])", r"\1", out)
