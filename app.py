@@ -149,6 +149,7 @@ with st.expander("1 · Add a voice note", expanded=stage == 1):
 if ss.transcript:
     with st.expander("2 · Check what we heard", expanded=stage == 2):
         heard_by = ("You typed this" if ss.lang == "typed" else
+                    "Saved in the family cookbook" if ss.lang == "from the family cookbook" else
                     f"Whisper heard ({ss.lang})" if settings.local else f"Amazon Transcribe heard ({ss.lang})")
         st.caption(f"{heard_by}. Machines find Hinglish hard: fix any word it got wrong.")
         edited = st.text_area("Transcript", ss.transcript, height=200, label_visibility="collapsed")

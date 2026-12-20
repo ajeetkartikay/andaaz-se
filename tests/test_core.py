@@ -723,3 +723,11 @@ def test_bedrock_not_enabled_gives_kitchen_table_draft(monkeypatch):
     assert water.quantity.startswith("2 cups")
     assert r.steps[0].heat == "high" and "boil" in r.steps[0].sensory_cue
     assert r.confidence == "low" and r.questions_for_cook
+
+
+def test_dry_foods_in_grams_and_not_cooking():
+    am = kitchen.ingredient_amounts("Do chammach cheeni aur ek cup maida daalo.")
+    assert "g)" in am["cheeni"][0].quantity and "ml" not in am["cheeni"][0].quantity
+    assert am["maida"][0].quantity.startswith("1 cup (~120 g)")
+    r = kitchen.draft("Haan beta, kal cricket match dekhne chalenge, tum kab aa rahe ho?")
+    assert r.title == "No recipe found" and not r.steps and r.questions_for_cook

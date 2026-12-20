@@ -1055,6 +1055,14 @@ def draft(transcript: str, output_language: str = "english") -> Recipe:
         cue = "; ".join(cues)
         steps.append(Step(number=len(steps) + 1, instruction=x, heat=heat, time_hint=spoken_time(x),
                           sensory_cue=(cue[:1].upper() + cue[1:]) if cue else None))
+    if not keys_in(transcript, FOODS) and not any(food_keys(x) for x in sentences):
+        from .schema import Question
+        return Recipe(title="No recipe found", language_detected="Hinglish", servings="-", total_time="-",
+                      winter_note="This recording doesn't seem to be about cooking.", ingredients=[], steps=[],
+                      confidence="low",
+                      questions_for_cook=[Question(question="Could you record her while she cooks, saying what she "
+                                                            "adds and how much (in her own words)?",
+                                                   why="The app needs her cooking talk: foods, amounts, steps.")])
     dish = dish_in(transcript)
     main = main_food(transcript)
     title = (" ".join(w if w in ("ka", "ki", "ke") else w.capitalize() for w in dish.split()) if dish
