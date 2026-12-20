@@ -257,19 +257,25 @@ else:
                 + (f'<div class="quote" style="margin-left:0">🗣️ "{html.escape(s.dadi_quote)}"</div>'
                    if s.dadi_quote else "")
                 + "</div>", unsafe_allow_html=True)
+            # hands-free: each step is read out as soon as it shows (turn it off with the switch)
+            auto = st.toggle("🔊 Read each step aloud", value=True, key="auto_read")
+            script = step_script(s.number, s.instruction, s.sensory_cue, ss.out_lang)
             if speak_fn == "browser":
                 import streamlit.components.v1 as components
                 from andaaz.browser_voice import speak_button_html
-                components.html(speak_button_html(step_script(s.number, s.instruction, s.sensory_cue, ss.out_lang),
-                                                  language=voice_language(ss.out_lang)), height=48)
+                components.html(speak_button_html(script, language=voice_language(ss.out_lang), autoplay=auto),
+                                height=48)
+            elif auto and speak_fn is not None:
+                try:
+                    st.audio(speak_fn(script, voice_language(ss.out_lang)), format="audio/mp3", autoplay=True)
+                except Exception as e:  # noqa: BLE001 - cooking goes on without the voice
+                    st.caption(f"Couldn't read aloud: {e}")
             elif st.button("🔊 Read it aloud", use_container_width=True):
                 if speak_fn is None:
                     st.toast("Read-aloud needs AWS (off in demo mode).")
                 else:
                     try:
-                        st.audio(speak_fn(step_script(s.number, s.instruction, s.sensory_cue, ss.out_lang),
-                                      voice_language(ss.out_lang)),
-                                 format="audio/mp3", autoplay=True)
+                        st.audio(speak_fn(script, voice_language(ss.out_lang)), format="audio/mp3", autoplay=True)
                     except Exception as e:
                         st.error(f"Couldn't read aloud: {e}")
             b1, b3 = st.columns([1, 1.4])

@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 
 
-def speak_button_html(text: str, label: str = "🔊 Read it aloud", language: str = "hi-IN") -> str:
+def speak_button_html(text: str, label: str = "🔊 Read it aloud", language: str = "hi-IN", autoplay: bool = False) -> str:
+    """A read-aloud button; with autoplay the step is also read as soon as it appears (hands-free cooking)."""
     # escape "<" so text like "</script>" cannot end the script tag
     payload = json.dumps(text).replace("<", "\\u003c")
     return f"""
@@ -13,7 +14,7 @@ def speak_button_html(text: str, label: str = "🔊 Read it aloud", language: st
   color:#3b2a22;font:inherit;font-family:sans-serif;cursor:pointer">{label}</button>
 <script>
 const text = {payload}; const lang = {json.dumps(language)};
-document.getElementById('b').onclick = () => {{
+const say = () => {{
   const s = window.speechSynthesis; s.cancel();
   const u = new SpeechSynthesisUtterance(text);
   const v = s.getVoices();
@@ -23,4 +24,9 @@ document.getElementById('b').onclick = () => {{
   u.lang = u.voice ? u.voice.lang : lang; u.rate = 0.95;
   s.speak(u);
 }};
+document.getElementById('b').onclick = say;
+if ({json.dumps(autoplay)}) {{
+  // voices load late on some phones: speak once they are there
+  if (window.speechSynthesis.getVoices().length) say(); else window.speechSynthesis.onvoiceschanged = () => say();
+}}
 </script>"""

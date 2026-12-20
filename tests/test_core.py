@@ -1089,3 +1089,11 @@ def test_real_grandmother_gulab_jamun_future_tense():
     assert {"they turn reddish-brown", "the syrup is neither too thick nor too thin"} <= cues
     hi = kitchen.draft(t, "hinglish")
     assert hi.steps[-1].instruction.startswith("Gulab jamun ko chashni mein")
+
+
+def test_cook_mode_can_read_each_step_by_itself():
+    from andaaz.browser_voice import speak_button_html
+    assert "if (true)" in speak_button_html("Step one.", autoplay=True)      # reads as soon as the step shows
+    assert "if (false)" in speak_button_html("Step one.")                     # the button alone, as before
+    app = (Path(__file__).parent.parent / "app.py").read_text(encoding="utf-8")
+    assert 'st.toggle("🔊 Read each step aloud", value=True' in app and "autoplay=True" in app
