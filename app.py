@@ -18,6 +18,7 @@ from andaaz.schema import Recipe
 st.set_page_config(page_title="Andaaz Se · Ghar ka andaaz, ab recipe mein", page_icon="🥕", layout="centered",
                    initial_sidebar_state="collapsed")
 APP_CSS = Path(render.__file__).with_name("app.css").read_text(encoding="utf-8")  # phone-app look
+DARK_CSS = Path(render.__file__).with_name("dark.css").read_text(encoding="utf-8")
 st.markdown(f"<style>{render.CSS}{APP_CSS}</style>", unsafe_allow_html=True)
 
 if settings.mock:
@@ -44,7 +45,7 @@ from andaaz.speak import step_script, voice_language  # noqa: E402  (pure helper
 
 ss = st.session_state
 for k, v in {"transcript": "", "recipe": None, "model": "", "lang": "", "out_lang": "english",
-             "cook_step": 0, "have": set(), "saved_id": None, "opened_id": None, "view": 1}.items():
+             "cook_step": 0, "have": set(), "saved_id": None, "opened_id": None, "view": 1, "dark": False}.items():
     ss.setdefault(k, v)
 
 
@@ -303,11 +304,15 @@ def _new() -> None:
 
 nav_view = 3 if view == 2 and ss.recipe else view
 with st.container(key="bottomnav"):
-    n1, n2, n3 = st.columns(3)
+    n1, n2, n3, n4 = st.columns(4)
     n1.button("➕\nNew", key="nav_new", type="tertiary", on_click=_new, use_container_width=True)
     n2.button("📖\nRecipe", key="nav_recipe", type="tertiary", on_click=go, args=(3,), disabled=not ss.recipe,
               use_container_width=True)
     n3.button("📚\nCookbook", key="nav_book", type="tertiary", on_click=go, args=(4,), use_container_width=True)
+    n4.button("☀️\nLight" if ss.dark else "🌙\nDark", key="nav_dark", type="tertiary", use_container_width=True,
+              on_click=lambda: ss.update(dark=not ss.dark))
+if ss.dark:  # dark mode: the same app, warm colours on a dark background
+    st.markdown(f"<style>{DARK_CSS}</style>", unsafe_allow_html=True)
 active = {1: "nav_new", 3: "nav_recipe", 4: "nav_book"}.get(nav_view)
 if active:
     st.markdown(f"<style>.st-key-{active} button {{ color:#b8432f !important; }}"

@@ -1183,3 +1183,12 @@ def test_lagbhag_is_said_right():
     from andaaz.speak import step_script
     line = step_script(2, "Lagbhag 1 cup powder sugar aur ~30 g kaju.", None, "hinglish")
     assert "lagbhag" not in line.lower() and line.count("लगभग") == 2
+
+
+def test_dark_mode_is_one_tap_in_the_bottom_bar():
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    css = (root / "andaaz" / "dark.css").read_text(encoding="utf-8")
+    app = (root / "app.py").read_text(encoding="utf-8")
+    assert ".stApp" in css and "background" in css
+    assert 'key="nav_dark"' in app and "DARK_CSS" in app and '"dark": False' in app

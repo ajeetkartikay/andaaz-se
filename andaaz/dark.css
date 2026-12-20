@@ -1,0 +1,37 @@
+/* Dark mode: the same warm app at night. Loaded after app.css and card.css when the moon is on. */
+.stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] { background:#17110e !important; color:#efe4da; }
+.stApp p, .stApp li, .stApp label, .stApp span, [data-testid="stMarkdownContainer"] { color:#efe4da; }
+h1, h2, h3, .card h1, .card h2, .card h3, .screen-h { color:#f3b39e !important; }
+.screen-p, .meta, .said, .quote, .made, [data-testid="stCaptionContainer"], .stCaption { color:#b9a497 !important; }
+.appbar { background:rgba(23,17,14,.94) !important; border-color:#3a2c25 !important; }
+.appbar .t { color:#f4e9df !important; } .appbar .s { color:#b9a497 !important; }
+.card, .cook, [data-testid="stForm"], [data-testid="stExpander"] details {
+  background:#241a15 !important; border-color:#3a2c25 !important; box-shadow:0 4px 18px rgba(0,0,0,.35) !important; }
+.cook .big, .decoder .said-text, .decoder .dmeans { color:#f4e9df !important; }
+.winter { color:#d9c6b8 !important; }
+.ing { border-color:#3a2c25 !important; } .step { border-color:#33261f !important; }
+.ing .q { color:#f3b39e !important; } .ing .q .metric { color:#b9a497 !important; }
+.cue { background:#1f2e1f !important; color:#b6dcb6 !important; }
+.unclear, .badge { background:#3b2f12 !important; color:#f1d08a !important; }
+.draft-note { background:#2e231d !important; color:#d9c6b8 !important; }
+[data-testid="stTabs"] [role="tablist"], [data-testid="stButtonGroup"] > div:has(> button[data-variant="segmented_control"]) {
+  background:#2e231d !important; }
+[data-testid="stTabs"] [role="tab"] p, [data-testid="stButtonGroup"] button[data-variant="segmented_control"] { color:#c9b3a5 !important; }
+[data-testid="stTabs"] [role="tab"][aria-selected="true"],
+[data-testid="stButtonGroup"] button[data-variant="segmented_control"][aria-checked="true"] { background:#3d2c24 !important; }
+[data-testid="stTabs"] [role="tab"][aria-selected="true"] p,
+[data-testid="stButtonGroup"] button[data-variant="segmented_control"][aria-checked="true"] { color:#ff9f80 !important; }
+button[kind="secondary"], [data-testid="stBaseButton-secondary"], [data-testid="stPopover"] button,
+.st-key-tile_sample button, [class*="st-key-book_"] button, .stDownloadButton button {
+  background:#241a15 !important; border-color:#3a2c25 !important; color:#efe4da !important; }
+.st-key-tile_sample button p, [class*="st-key-book_"] button p { color:#efe4da !important; }
+[data-testid="stTextArea"] textarea, [data-testid="stTextInput"] input,
+[data-testid="stTextArea"] > div, [data-testid="stTextInput"] > div,
+[data-testid="stAudioInput"] > div, [data-testid="stFileUploaderDropzone"] {
+  background:#241a15 !important; color:#f4e9df !important; border-color:#4a382e !important; }
+.st-key-bottomnav { background:rgba(23,17,14,.96) !important; border-color:#3a2c25 !important; }
+.st-key-bottomnav button p { color:#b9a497 !important; }
+.decoder .dlist, .decoder .drow { border-color:#33261f !important; }
+.empty { color:#9c8679 !important; }
+[data-testid="stAudioInput"] div, [data-testid="stAudioInput"] span { background-color:transparent !important; color:#efe4da !important; }
+[data-testid="stWidgetLabel"] p, [data-testid="stWidgetLabel"] label { color:#d9c6b8 !important; }
