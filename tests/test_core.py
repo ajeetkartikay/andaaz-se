@@ -1224,3 +1224,9 @@ def test_logo_in_app_bar_and_browser_tab():
     assert svg.lstrip().startswith("<svg") and "<script" not in svg
     assert (root / "andaaz" / "logo.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
     assert 'with_name("logo.png")' in app and "{LOGO_SVG}" in app and "Boli se, Recipe tak" in app
+
+
+def test_no_tech_footer_under_the_recipe():
+    from pathlib import Path
+    app = (Path(__file__).resolve().parent.parent / "app.py").read_text(encoding="utf-8")
+    assert "no AI model" not in app and 'class="made"' not in app

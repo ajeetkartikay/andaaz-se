@@ -287,15 +287,6 @@ else:
         else:
             st.success("Ready to cook! 🎉")
 
-    from andaaz.kitchen import DRAFT_MODEL
-    heard = "Whisper" if settings.local else "Amazon Transcribe"
-    if ss.model == DRAFT_MODEL:
-        made = f"{heard} + Andaaz kitchen table (no AI model)"
-    elif settings.local:
-        made = f"Whisper + Strands Agents on this laptop · {ss.model}"
-    else:
-        made = f"Amazon Transcribe + Strands Agents on Amazon Bedrock · {ss.model}"
-    st.markdown(f'<div class="made">{html.escape(made)}</div>', unsafe_allow_html=True)
 
 
 # ---------------- bottom tab bar ----------------
