@@ -1097,3 +1097,15 @@ def test_cook_mode_can_read_each_step_by_itself():
     assert "if (false)" in speak_button_html("Step one.")                     # the button alone, as before
     app = (Path(__file__).parent.parent / "app.py").read_text(encoding="utf-8")
     assert 'st.toggle("🔊 Read each step aloud", value=True' in app and "autoplay=True" in app
+
+
+def test_read_aloud_says_amounts_like_a_person():
+    from andaaz.speak import step_script
+    en = step_script(1, "Sift 1 1/2 cup refined flour, 1/2 tsp baking powder into a bowl. Bake at 180°C for 25 min.", None)
+    assert "1 and a half cup" in en and "half a teaspoon" in en and "180 degrees" in en and "25 minutes" in en
+    assert "/" not in en and "°" not in en
+    hg = step_script(2, "1 1/2 cup maida aur 1/2 tsp baking powder, 1-2 tbsp ghee.", None, "hinglish")
+    assert "dedh cup" in hg and "aadha chhota chammach" in hg and "1 se 2 bada chammach" in hg
+    hi = step_script(3, "1 1/2 कप मैदा, 2 1/2 कप दूध, 180°C पर।", "पानी सूख जाए", "hindi")
+    assert hi.startswith("स्टेप 3।") and "डेढ़ कप" in hi and "ढाई कप" in hi and "180 डिग्री" in hi
+    assert "Taiyaar" not in hi and "तैयार तब, जब पानी सूख जाए" in hi                # all Devanagari for the Hindi voice
