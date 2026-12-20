@@ -14,7 +14,8 @@ def to_markdown(r: Recipe) -> str:
     if r.cook_name:
         lines.append(f"_From {r.cook_name}'s voice note, written down with Andaaz Se._")
     lines += [f"> {r.winter_note}", "",
-              (f"**Serves:** {r.servings} · " if _serves(r) else "") + f"**Time:** {r.total_time}", "",
+              " · ".join(x for x in (f"**Serves:** {r.servings}" if _serves(r) else "",
+                                     f"**Time:** {r.total_time}" if _time_known(r) else "") if x), "",
               "## Ingredients", ""]
     for i in r.ingredients:
         name = f"{i.name} ({i.local_name})" if i.local_name and i.local_name.lower() not in i.name.lower() else i.name
@@ -37,7 +38,8 @@ def to_markdown(r: Recipe) -> str:
 
 
 def to_whatsapp(r: Recipe) -> str:
-    out = [f"*{r.title}* 🥕", f"_{r.winter_note}_", "", (f"Serves {r.servings} · " if _serves(r) else "") + f"{r.total_time}", "", "*Ingredients*"]
+    out = [f"*{r.title}* 🥕", f"_{r.winter_note}_", "", " · ".join(x for x in (f"Serves {r.servings}" if _serves(r) else "",
+                                                                  r.total_time if _time_known(r) else "") if x), "", "*Ingredients*"]
     for i in r.ingredients:
         out.append(f"• {i.quantity} {i.name}" + (" (approx)" if i.is_estimate else ""))
     out += ["", "*Steps*"]
@@ -93,12 +95,17 @@ def _serves(r: Recipe) -> str:
     return "" if r.servings.strip().lower() in ("ask her", "-", "", "unknown") else f"🍽 Serves {_e(r.servings)} &nbsp;·&nbsp; "
 
 
+def _time_known(r: Recipe) -> bool:
+    """No '⏱ ask her' on the card: if the cook didn't say how long, we just don't show a time."""
+    return r.total_time.strip().lower() not in ("ask her", "ask the cook", "-", "", "unknown")
+
+
 def header_html(r: Recipe) -> str:
     """Title, note and the one-line facts."""
     est = sum(i.is_estimate for i in r.ingredients)
     return (f'<div class="card"><h2 style="margin-top:0">{_e(r.title)}</h2>'
             f'<p class="winter">{_e(r.winter_note)}</p>'
-            f'<p class="meta">{_serves(r)}⏱ {_e(r.total_time)} &nbsp;·&nbsp; '
+            f'<p class="meta">{_serves(r)}' + (f'⏱ {_e(r.total_time)} &nbsp;·&nbsp; ' if _time_known(r) else '') +
             f'🗣 spoken in {_e(r.language_detected)} &nbsp;·&nbsp; {est} amounts estimated</p></div>')
 
 

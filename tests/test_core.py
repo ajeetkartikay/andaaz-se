@@ -1238,3 +1238,13 @@ def test_save_turns_into_saved_without_a_corner_popup():
     app = (root / "app.py").read_text(encoding="utf-8")
     assert "on_click=_save" in app and "Saved to the family cookbook" not in app
     assert "stToastContainer" in (root / "andaaz" / "app.css").read_text(encoding="utf-8")
+
+
+def test_unknown_time_is_not_shown_as_ask_her():
+    from andaaz.render import header_html, to_markdown, to_whatsapp
+    r, _ = mock_recipe()
+    r.total_time = "ask her"
+    for out in (header_html(r), to_markdown(r), to_whatsapp(r)):
+        assert "ask her" not in out
+    r.total_time = "about 40 min"
+    assert "about 40 min" in header_html(r) and "about 40 min" in to_whatsapp(r)
