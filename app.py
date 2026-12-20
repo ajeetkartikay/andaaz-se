@@ -15,9 +15,11 @@ from andaaz import render
 from andaaz.config import settings
 from andaaz.schema import Recipe
 
-st.set_page_config(page_title="Andaaz Se · Ghar ka andaaz, ab recipe mein", page_icon="🥕", layout="centered",
+st.set_page_config(page_title="Andaaz Se · Boli se, Recipe tak",
+                   page_icon=str(Path(render.__file__).with_name("logo.png")), layout="centered",
                    initial_sidebar_state="collapsed")
 APP_CSS = Path(render.__file__).with_name("app.css").read_text(encoding="utf-8")  # phone-app look
+LOGO_SVG = Path(render.__file__).with_name("logo.svg").read_text(encoding="utf-8")  # katori + voice bars
 DARK_CSS = Path(render.__file__).with_name("dark.css").read_text(encoding="utf-8")
 st.markdown(f"<style>{render.CSS}{APP_CSS}</style>", unsafe_allow_html=True)
 
@@ -94,8 +96,8 @@ view = ss.view
 # ---------------- app bar ----------------
 mode_chip = "Demo" if settings.mock else "On this laptop" if settings.local else "Live on AWS"
 st.markdown(
-    '<div class="appbar"><div class="logo">🥕</div>'
-    '<div><div class="t">Andaaz Se</div><div class="s">Ghar ka andaaz, ab recipe mein</div></div>'
+    f'<div class="appbar"><div class="logo">{LOGO_SVG}</div>'
+    '<div><div class="t">Andaaz Se</div><div class="s">Boli se, Recipe tak</div></div>'
     f'<div class="chip">● {mode_chip}</div></div>',
     unsafe_allow_html=True)
 

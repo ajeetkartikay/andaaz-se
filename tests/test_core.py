@@ -1214,3 +1214,13 @@ def test_listening_is_one_quiet_spinner():
     app = (Path(__file__).resolve().parent.parent / "app.py").read_text(encoding="utf-8")
     assert 'st.spinner("Listening to the voice note...")' in app
     assert "st.status(" not in app and "on_status=status.write" not in app
+
+
+def test_logo_in_app_bar_and_browser_tab():
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    svg = (root / "andaaz" / "logo.svg").read_text(encoding="utf-8")
+    app = (root / "app.py").read_text(encoding="utf-8")
+    assert svg.lstrip().startswith("<svg") and "<script" not in svg
+    assert (root / "andaaz" / "logo.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert 'with_name("logo.png")' in app and "{LOGO_SVG}" in app and "Boli se, Recipe tak" in app
